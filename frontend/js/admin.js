@@ -404,6 +404,28 @@ async function submitInlineEnrollForm(e) {
   }
 }
 
+// ── Archived records (students, sections, subjects, rooms) ───
+// Table rows may include archived; the shared `students`/`sections`/`subjects`/`rooms` (pickers) stay active-only.
+
+let studentRows = [], sectionRows = [], subjectRows = [], roomRows = [];
+
+const archivedQuery = boxId => document.getElementById(boxId)?.checked ? '?include_archived=1' : '';
+const activeOnly = list => list.filter(r => !r.archived_at);
+const archivedAttr = r => r.archived_at ? ' class="text-muted" style="opacity:.65"' : '';
+const archivedBadge = r => r.archived_at ? ' <span class="badge bg-secondary ms-1">Archived</span>' : '';
+// path, label and reload are fixed words from the renderers; only the id is record data.
+const restoreButton = (path, id, label, reload) => `<button class="bpes-btn-outline bpes-btn-sm" onclick="restoreRecord('${path}', '${id}', '${label}', ${reload})"><i class="fas fa-rotate-left me-1"></i> Restore</button>`;
+
+async function restoreRecord(path, id, label, reload) {
+  try {
+    await axios.post(`${API_BASE}/api/${path}/${id}/restore`);
+    notify('admin', `${label} restored`, 'success');
+    await reload();
+  } catch (err) {
+    notify('admin', `Restore failed: ${escapeHtml(err.response?.data?.error || err.message)}`, 'danger');
+  }
+}
+
 // ── Students Management & Table Rendering ─────────────────────
 
 async function loadAdminStudents() {
@@ -411,8 +433,9 @@ async function loadAdminStudents() {
   if (!tbody) return;
 
   try {
-    const res = await axios.get(`${API_BASE}/api/students`);
-    students = res.data.students || [];
+    const res = await axios.get(`${API_BASE}/api/students${archivedQuery('adm-student-archived')}`);
+    studentRows = res.data.students || [];
+    students = activeOnly(studentRows);
 
     const countPill = document.getElementById('enrolled-count-pill');
     if (countPill) countPill.textContent = `${students.length} students`;
@@ -426,8 +449,11 @@ async function loadAdminStudents() {
   }
 }
 
+// An archived student can sit in an archived section, which only sectionRows holds.
+const studentSection = s => (sectionRows.length ? sectionRows : sections).find(sec => sec.id === s.section_id);
+
 function studentGradeSection(s) {
-  const grade = sections.find(sec => sec.id === s.section_id)?.grade_level;
+  const grade = studentSection(s)?.grade_level;
   return [grade ? `Grade ${grade}` : null, s.section || '—'].filter(Boolean).join(' • ');
 }
 
@@ -437,11 +463,11 @@ function renderStudentsTable(list) {
   if (!tbody) return;
 
   if (paginationLabel) {
-    paginationLabel.textContent = `Showing ${list.length} of ${students.length} student record${students.length === 1 ? '' : 's'}`;
+    paginationLabel.textContent = `Showing ${list.length} of ${studentRows.length} student record${studentRows.length === 1 ? '' : 's'}`;
   }
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted">${students.length ? 'No students match.' : 'No students enrolled yet.'}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted">${studentRows.length ? 'No students match.' : 'No students enrolled yet.'}</td></tr>`;
     return;
   }
 
@@ -452,14 +478,14 @@ function renderStudentsTable(list) {
     const rfidTag = (s.rfid_uid && s.rfid_uid !== '-') ? `<span>${escapeHtml(s.rfid_uid)}</span>` : `<span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i>Pending RFID</span>`;
 
     return `
-      <tr>
+      <tr${archivedAttr(s)}>
         <td>
           <div class="d-flex align-items-center gap-2">
             <div class="d-flex align-items-center justify-content-center fw-bold text-white small" style="width: 32px; height: 32px; border-radius: 50%; background: #14532D; flex-shrink: 0;">
               ${initials}
             </div>
             <div>
-              <div class="fw-bold">${escapeHtml(s.full_name)}</div>
+              <div class="fw-bold">${escapeHtml(s.full_name)}${archivedBadge(s)}</div>
               <div class="bpes-cell-sub">${escapeHtml(s.student_id)}</div>
               ${guardianHtml}
             </div>
@@ -467,15 +493,15 @@ function renderStudentsTable(list) {
         </td>
         <td><span class="badge bg-light text-dark border">${escapeHtml(studentGradeSection(s))}</span></td>
         <td>${rfidTag}</td>
-        <td>${escapeHtml(sections.find(sec => sec.id === s.section_id)?.rooms?.name || '—')}</td>
-        <td><span class="badge rounded-pill bg-light text-success border px-2 py-1">Enrolled</span></td>
-        <td>
+        <td>${escapeHtml(studentSection(s)?.rooms?.name || '—')}</td>
+        <td>${s.archived_at ? '—' : '<span class="badge rounded-pill bg-light text-success border px-2 py-1">Enrolled</span>'}</td>
+        <td>${s.archived_at ? restoreButton('students', s.id, 'Student', 'loadAdminStudents') : `
           <button class="bpes-btn-outline bpes-btn-sm me-1" onclick="openStudentPasswordModal('${s.id}')">
             <i class="fas fa-key me-1"></i> Change password
           </button>
           <button class="bpes-btn-danger-outline bpes-btn-sm" onclick="handleAdminDeleteStudent('${s.id}')">
             <i class="fas fa-trash me-1"></i> Delete
-          </button>
+          </button>`}
         </td>
       </tr>
     `;
@@ -495,7 +521,7 @@ function fillStudentSectionFilter() {
 function filterAdminStudents() {
   const query = (document.getElementById('adm-student-search')?.value || '').toLowerCase();
   const sectionId = document.getElementById('adm-student-section-filter')?.value || '';
-  const filtered = students.filter(s =>
+  const filtered = studentRows.filter(s =>
     (!sectionId || s.section_id === sectionId) &&
     (!query ||
       (s.full_name && s.full_name.toLowerCase().includes(query)) ||
@@ -539,10 +565,10 @@ async function confirmStudentPassword(e) {
 // Only the id goes into onclick; the name is looked up here so no record text is ever parsed as script.
 async function handleAdminDeleteStudent(id) {
   const name = students.find(s => s.id === id)?.full_name || 'this student';
-  if (!confirm(`Are you sure you want to remove student "${name}"?`)) return;
+  if (!confirm(`Remove student "${name}"? A student with attendance, leave or check-in history is archived (kept, can be restored); one without is deleted for good.`)) return;
   try {
-    await axios.delete(`${API_BASE}/api/students/${id}`);
-    notify('admin', `Removed student "${escapeHtml(name)}"`, 'warning');
+    const res = await axios.delete(`${API_BASE}/api/students/${id}`);
+    notify('admin', res.data?.archived ? 'Archived: history kept' : `Removed student "${escapeHtml(name)}"`, 'warning');
     await loadSystemData();
     await loadAdminStudents();
   } catch (err) {
@@ -801,8 +827,9 @@ const errMsg = (err, fallback) => err.response?.data?.error || fallback;
 
 async function loadAdminSections() {
   try {
-    const res = await axios.get(`${API_BASE}/api/sections`);
-    sections = res.data.sections || [];
+    const res = await axios.get(`${API_BASE}/api/sections${archivedQuery('adm-section-archived')}`);
+    sectionRows = res.data.sections || [];
+    sections = activeOnly(sectionRows);
   } catch (err) {
     console.error('Error loading sections', err);
     notify('admin', errMsg(err, 'Could not load sections'), 'danger');
@@ -811,7 +838,7 @@ async function loadAdminSections() {
   if (byId('sections-count-pill')) byId('sections-count-pill').textContent = `${sections.length} section${sections.length === 1 ? '' : 's'}`;
   renderSectionsTable();
   fillAdminSelects();
-  if (students.length) filterAdminStudents(); // student rows show the section's home room
+  if (studentRows.length) filterAdminStudents(); // student rows show the section's home room
 }
 
 function roomOptions(selectedId) {
@@ -821,12 +848,20 @@ function roomOptions(selectedId) {
 function renderSectionsTable() {
   const tbody = byId('adm-sections-tbody');
   if (!tbody) return;
-  if (!sections.length) {
+  if (!sectionRows.length) {
     tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">No sections yet. Add one to start building schedules.</td></tr>';
     return;
   }
-  tbody.innerHTML = sections.map(sec => {
+  tbody.innerHTML = sectionRows.map(sec => {
     const count = students.filter(s => s.section_id === sec.id).length;
+    if (sec.archived_at) return `
+      <tr${archivedAttr(sec)}>
+        <td><strong>${escapeHtml(sec.section_name)}</strong>${archivedBadge(sec)}</td>
+        <td>${sec.grade_level ? `Grade ${escapeHtml(sec.grade_level)}` : 'No grade'}</td>
+        <td>${escapeHtml(sec.rooms?.name || '—')}</td>
+        <td><span class="badge bg-light text-dark border">${count}</span></td>
+        <td>${restoreButton('sections', sec.id, 'Section', 'loadAdminSections')}</td>
+      </tr>`;
     const gradeSelect = `<select class="bpes-select" style="height: 34px; font-size: 13px; min-width: 112px;" onchange="changeSectionGrade('${sec.id}', this.value)">
         <option value="">No grade</option>${[1, 2, 3, 4, 5, 6].map(g => `<option value="${g}"${g === sec.grade_level ? ' selected' : ''}>Grade ${g}</option>`).join('')}</select>`;
     const roomSelect = `<select class="bpes-select" style="height: 34px; font-size: 13px; min-width: 132px;" onchange="changeSectionRoom('${sec.id}', this.value)">
@@ -923,10 +958,10 @@ async function renameSection(id) {
 
 async function deleteSection(id) {
   const sec = sections.find(s => s.id === id);
-  if (!sec || !confirm(`Delete section "${sec.section_name}" and all of its schedules?`)) return;
+  if (!sec || !confirm(`Remove section "${sec.section_name}"? A section with history is archived (can be restored); one without is deleted for good.`)) return;
   try {
-    await axios.delete(`${API_BASE}/api/sections/${id}`);
-    notify('admin', 'Section deleted', 'warning');
+    const res = await axios.delete(`${API_BASE}/api/sections/${id}`);
+    notify('admin', res.data?.archived ? 'Archived: history kept' : 'Section deleted', 'warning');
   } catch (err) {
     notify('admin', errMsg(err, 'Could not delete section'), 'danger');
   }
@@ -938,8 +973,9 @@ async function deleteSection(id) {
 
 async function loadAdminSubjects() {
   try {
-    const res = await axios.get(`${API_BASE}/api/subjects`);
-    subjects = res.data.subjects || [];
+    const res = await axios.get(`${API_BASE}/api/subjects${archivedQuery('adm-subject-archived')}`);
+    subjectRows = res.data.subjects || [];
+    subjects = activeOnly(subjectRows);
   } catch (err) {
     notify('admin', errMsg(err, 'Could not load subjects'), 'danger');
     return;
@@ -947,13 +983,13 @@ async function loadAdminSubjects() {
   if (byId('subjects-count-pill')) byId('subjects-count-pill').textContent = `${subjects.length} subject${subjects.length === 1 ? '' : 's'}`;
   const tbody = byId('adm-subjects-tbody');
   if (tbody) {
-    tbody.innerHTML = subjects.length ? subjects.map(s => `
-      <tr>
-        <td><strong>${escapeHtml(s.name)}</strong></td>
+    tbody.innerHTML = subjectRows.length ? subjectRows.map(s => `
+      <tr${archivedAttr(s)}>
+        <td><strong>${escapeHtml(s.name)}</strong>${archivedBadge(s)}</td>
         <td>${s.late_threshold_minutes ?? '—'}</td>
-        <td>
+        <td>${s.archived_at ? restoreButton('subjects', s.id, 'Subject', 'loadAdminSubjects') : `
           <button class="bpes-btn-outline bpes-btn-sm" onclick="editSubject('${s.id}')"><i class="fas fa-pen me-1"></i> Edit</button>
-          <button class="bpes-btn-danger-outline bpes-btn-sm" onclick="deleteSubject('${s.id}')"><i class="fas fa-trash me-1"></i> Delete</button>
+          <button class="bpes-btn-danger-outline bpes-btn-sm" onclick="deleteSubject('${s.id}')"><i class="fas fa-trash me-1"></i> Delete</button>`}
         </td>
       </tr>`).join('')
       : '<tr><td colspan="3" class="text-center py-4 text-muted">No subjects yet. Add one to start building schedules.</td></tr>';
@@ -1005,10 +1041,10 @@ async function submitSubjectForm(e) {
 
 async function deleteSubject(id) {
   const s = subjects.find(x => x.id === id);
-  if (!s || !confirm(`Delete subject "${s.name}"?`)) return;
+  if (!s || !confirm(`Remove subject "${s.name}"? A subject with history is archived (can be restored); one without is deleted for good.`)) return;
   try {
-    await axios.delete(`${API_BASE}/api/subjects/${id}`);
-    notify('admin', 'Subject deleted', 'warning');
+    const res = await axios.delete(`${API_BASE}/api/subjects/${id}`);
+    notify('admin', res.data?.archived ? 'Archived: history kept' : 'Subject deleted', 'warning');
   } catch (err) {
     notify('admin', errMsg(err, 'Could not delete subject'), 'danger');
   }
@@ -1017,10 +1053,15 @@ async function deleteSubject(id) {
 
 // ── Rooms ────────────────────────────────────────────────────
 
+async function fetchRooms() {
+  const res = await axios.get(`${API_BASE}/api/rooms${archivedQuery('adm-room-archived')}`);
+  roomRows = res.data.rooms || [];
+  rooms = activeOnly(roomRows);
+}
+
 // Sections, schedule dropdowns and section labels all read the shared rooms list, so refresh them with it.
 async function refreshRooms() {
-  const res = await axios.get(`${API_BASE}/api/rooms`);
-  rooms = res.data.rooms || [];
+  await fetchRooms();
   fillAdminSelects();
   await loadAdminSections();
 }
@@ -1040,14 +1081,14 @@ function renderRoomsTable() {
   const tbody = byId('adm-rooms-tbody');
   if (!tbody) return;
   const dash = '<span class="text-muted">—</span>';
-  tbody.innerHTML = rooms.length ? rooms.map(r => `
-    <tr>
-      <td><strong>${escapeHtml(r.name)}</strong></td>
+  tbody.innerHTML = roomRows.length ? roomRows.map(r => `
+    <tr${archivedAttr(r)}>
+      <td><strong>${escapeHtml(r.name)}</strong>${archivedBadge(r)}</td>
       <td>${r.location ? escapeHtml(r.location) : dash}</td>
       <td>${r.device_id ? escapeHtml(r.device_id) : dash}</td>
-      <td>
+      <td>${r.archived_at ? restoreButton('rooms', r.id, 'Room', 'reloadRooms') : `
         <button class="bpes-btn-outline bpes-btn-sm" onclick="editRoom('${r.id}')"><i class="fas fa-pen me-1"></i> Edit</button>
-        <button class="bpes-btn-danger-outline bpes-btn-sm" onclick="deleteRoom('${r.id}')"><i class="fas fa-trash me-1"></i> Delete</button>
+        <button class="bpes-btn-danger-outline bpes-btn-sm" onclick="deleteRoom('${r.id}')"><i class="fas fa-trash me-1"></i> Delete</button>`}
       </td>
     </tr>`).join('')
     : '<tr><td colspan="4" class="text-center py-4 text-muted">No rooms yet. Add one to start building schedules.</td></tr>';
@@ -1055,8 +1096,7 @@ function renderRoomsTable() {
 
 async function loadAdminRooms() {
   try {
-    const res = await axios.get(`${API_BASE}/api/rooms`);
-    rooms = res.data.rooms || [];
+    await fetchRooms();
   } catch (err) {
     notify('admin', errMsg(err, 'Could not load rooms'), 'danger');
     return;
@@ -1111,10 +1151,10 @@ async function submitRoomForm(e) {
 
 async function deleteRoom(id) {
   const r = rooms.find(x => x.id === id);
-  if (!r || !confirm(`Delete room "${r.name}"?`)) return;
+  if (!r || !confirm(`Remove room "${r.name}"? A room with history is archived and its reader is unassigned; one without is deleted for good.`)) return;
   try {
-    await axios.delete(`${API_BASE}/api/rooms/${id}`);
-    notify('admin', 'Room deleted', 'warning');
+    const res = await axios.delete(`${API_BASE}/api/rooms/${id}`);
+    notify('admin', res.data?.archived ? 'Archived: history kept' : 'Room deleted', 'warning');
     await reloadRooms();
   } catch (err) {
     notify('admin', errMsg(err, 'Could not delete room'), 'danger');

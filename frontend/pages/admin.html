@@ -308,6 +308,9 @@
               <span class="badge rounded-pill bg-light text-success border px-2 py-1" id="enrolled-count-pill">0 students</span>
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap">
+              <label class="form-check-label small text-muted d-flex align-items-center gap-1 mb-0">
+                <input type="checkbox" class="form-check-input mt-0" id="adm-student-archived" aria-label="Show archived students" onchange="loadAdminStudents()"> Show archived
+              </label>
               <select id="adm-student-section-filter" class="bpes-select" aria-label="Filter by section" onchange="filterAdminStudents()" style="height: 38px; width: 200px; font-size: 13px;">
                 <option value="">All sections</option>
               </select>
@@ -474,6 +477,9 @@
                   <h3 class="bpes-card-title">Sections</h3>
                   <span class="badge rounded-pill bg-light text-success border px-2 py-1" id="sections-count-pill">0 sections</span>
                 </div>
+                <label class="form-check-label small text-muted d-flex align-items-center gap-1 mb-0">
+                  <input type="checkbox" class="form-check-input mt-0" id="adm-section-archived" aria-label="Show archived sections" onchange="loadAdminSections()"> Show archived
+                </label>
               </div>
               <div class="bpes-table-wrapper table-scroll">
                 <table class="bpes-table bpes-table-actions">
@@ -531,6 +537,9 @@
                   <h3 class="bpes-card-title">Subjects</h3>
                   <span class="badge rounded-pill bg-light text-success border px-2 py-1" id="subjects-count-pill">0 subjects</span>
                 </div>
+                <label class="form-check-label small text-muted d-flex align-items-center gap-1 mb-0">
+                  <input type="checkbox" class="form-check-input mt-0" id="adm-subject-archived" aria-label="Show archived subjects" onchange="loadAdminSubjects()"> Show archived
+                </label>
               </div>
               <div class="bpes-table-wrapper table-scroll">
                 <table class="bpes-table bpes-table-actions">
@@ -591,6 +600,9 @@
                   <h3 class="bpes-card-title">Rooms</h3>
                   <span class="badge rounded-pill bg-light text-success border px-2 py-1" id="rooms-count-pill">0 rooms</span>
                 </div>
+                <label class="form-check-label small text-muted d-flex align-items-center gap-1 mb-0">
+                  <input type="checkbox" class="form-check-input mt-0" id="adm-room-archived" aria-label="Show archived rooms" onchange="loadAdminRooms()"> Show archived
+                </label>
               </div>
               <div class="bpes-table-wrapper table-scroll">
                 <table class="bpes-table bpes-table-actions">
