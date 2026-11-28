@@ -445,6 +445,7 @@ async function loadAdminStudents() {
     populateAdminSectionFilter();
   } catch (err) {
     console.error('Error loading students:', err);
+    studentRows = []; // so a section load does not redraw old rows over this message
     tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-warning">Could not load students. Verify backend is running.</td></tr>`;
   }
 }
@@ -1044,6 +1045,7 @@ async function deleteSubject(id) {
   if (!s || !confirm(`Remove subject "${s.name}"? A subject with history is archived (can be restored); one without is deleted for good.`)) return;
   try {
     const res = await axios.delete(`${API_BASE}/api/subjects/${id}`);
+    if (byId('sub-id-input').value === id) resetSubjectForm(); // Save must not rewrite an archived record
     notify('admin', res.data?.archived ? 'Archived: history kept' : 'Subject deleted', 'warning');
   } catch (err) {
     notify('admin', errMsg(err, 'Could not delete subject'), 'danger');
@@ -1154,6 +1156,7 @@ async function deleteRoom(id) {
   if (!r || !confirm(`Remove room "${r.name}"? A room with history is archived and its reader is unassigned; one without is deleted for good.`)) return;
   try {
     const res = await axios.delete(`${API_BASE}/api/rooms/${id}`);
+    if (byId('room-id-input').value === id) resetRoomForm(); // Save must not rewrite an archived record
     notify('admin', res.data?.archived ? 'Archived: history kept' : 'Room deleted', 'warning');
     await reloadRooms();
   } catch (err) {
