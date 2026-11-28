@@ -3,7 +3,8 @@
 // POST   /api/students         — register new student
 // GET    /api/students/:id     — get one student + guardians
 // PUT    /api/students/:id     — update student info (partial safe update)
-// DELETE /api/students/:id     — delete student
+// DELETE /api/students/:id     — delete student (archive one with history)
+// POST   /api/students/:id/restore — bring an archived student back
 
 const express = require('express');
 const router = express.Router();
@@ -14,15 +15,15 @@ const { orSafe } = require('../utils/filter');
 const { hashPassword } = require('./auth');
 const { normalizeUid, uidInUse } = require('../utils/uid');
 const { sectionFields, withSectionName } = require('../utils/section');
-const { BUCKET, isTableMissing } = require('../utils/attachment');
 const { BUCKET: AVATAR_BUCKET } = require('../utils/avatar');
 const { logAudit } = require('../utils/audit');
 const { defaultStudentPassword } = require('../utils/password');
+const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 
 const RELATIONSHIPS = ['Mother', 'Father', 'Guardian', 'Sibling']; // the enrollment form's list
-const SAFE_STUDENT_COLUMNS = 'id, rfid_uid, student_id, full_name, course, year_level, section_id, created_at, sections(section_name)';
+const SAFE_STUDENT_COLUMNS = 'id, rfid_uid, student_id, full_name, course, year_level, section_id, created_at, archived_at, sections(section_name)';
 
-// GET /api/students — list all students (with optional search). Admin only: it carries card numbers and guardian phones.
+// GET /api/students — list active students (with optional search; ?include_archived=1 lists everyone). Admin only: it carries card numbers and guardian phones.
 router.get('/', auth, adminOnly, async (req, res) => {
   try {
     const { search, course, year_level, section_id } = req.query;
@@ -32,6 +33,7 @@ router.get('/', auth, adminOnly, async (req, res) => {
       .select(`${SAFE_STUDENT_COLUMNS}, guardians(id, full_name, phone_number, relationship)`)
       .order('full_name', { ascending: true });
 
+    if (req.query.include_archived !== '1') query = query.is('archived_at', null);
     if (search) {
       query = query.or(`full_name.ilike.%${orSafe(search)}%,student_id.ilike.%${orSafe(search)}%`);
     }
@@ -101,7 +103,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
     if (error) {
       if (error.code === '23505') {
         const field = error.message.includes('rfid_uid') ? 'RFID UID' : 'Student ID';
-        return res.status(409).json({ error: `${field} already exists` });
+        return res.status(409).json({ error: `${field} already exists. If the student is not listed, tick Show archived and restore them.` });
       }
       if (error.code === '22001') return res.status(400).json({ error: 'A value is too long' });
       throw error;
@@ -195,7 +197,7 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
     if (error) {
       if (error.code === '23505') {
         const field = error.message.includes('rfid_uid') ? 'RFID UID' : 'Student ID';
-        return res.status(409).json({ error: `${field} already exists` });
+        return res.status(409).json({ error: `${field} already exists. If the student is not listed, tick Show archived and restore them.` });
       }
       if (error.code === '22001') return res.status(400).json({ error: 'A value is too long' });
       throw error;
@@ -233,24 +235,19 @@ router.put('/:id/password', auth, adminOnly, async (req, res) => {
   }
 });
 
-// DELETE /api/students/:id
+// DELETE /api/students/:id — Remove a student with no history; archive one who has any (card and LRN stay reserved)
 router.delete('/:id', auth, adminOnly, async (req, res) => {
   try {
     // Deleting would null the student on their logs and erase leave and check-in history
-    const { data: history, error: histErr } = await supabase
-      .from('attendance_logs').select('id').eq('student_id', req.params.id).limit(1);
-    if (histErr) throw histErr;
-    if (history?.length) {
-      return res.status(409).json({ error: 'This student has attendance history and cannot be deleted. Change their section or card instead.' });
-    }
-
-    // Leave requests cascade with the student: remove their medical files from Storage first
-    const { data: files, error: fileErr } = await supabase
-      .from('leave_attachments').select('storage_path, leave_requests!inner(student_id)').eq('leave_requests.student_id', req.params.id);
-    if (fileErr && !isTableMissing(fileErr)) throw fileErr;
-    if (files?.length) {
-      const { error: rmErr } = await supabase.storage.from(BUCKET).remove(files.map(f => f.storage_path));
-      if (rmErr) throw rmErr;
+    const id = req.params.id;
+    const refs = [['attendance_logs', 'student_id'], ['leave_requests', 'student_id'], ['daily_presence', 'student_id']];
+    if (await hasHistory(supabase, refs, id)) {
+      const { data: done, error: archErr } = await supabase.from('students')
+        .update({ archived_at: new Date().toISOString() }).eq('id', id).select('full_name');
+      if (archErr) throw archErr;
+      if (!done?.length) return res.status(404).json({ error: 'Student not found' });
+      await logAudit(req, { action: 'archive', entity: 'student', entityId: id, summary: `Archived student "${done[0].full_name}"` });
+      return res.json({ success: true, archived: true, message: 'Student archived (they have attendance history)' });
     }
 
     const { data: gone, error } = await supabase
@@ -266,11 +263,24 @@ router.delete('/:id', auth, adminOnly, async (req, res) => {
     if (gone[0].avatar_path) await supabase.storage.from(AVATAR_BUCKET).remove([gone[0].avatar_path]).catch(() => {});
 
     await logAudit(req, { action: 'delete', entity: 'student', entityId: req.params.id, summary: `Deleted student "${gone[0].full_name}"` });
-    return res.json({ success: true, message: 'Student deleted' });
+    return res.json({ success: true, archived: false, message: 'Student deleted' });
   } catch (err) {
     console.error('[DELETE /students/:id]', err);
     return res.status(500).json({ error: 'Failed to delete student' });
   }
 });
+
+// POST /api/students/:id/restore — not while their section is archived
+router.post('/:id/restore', auth, adminOnly, restoreRoute({
+  table: 'students',
+  entity: 'student',
+  nameColumn: 'full_name',
+  prepare: async id => {
+    const { data, error } = await supabase.from('students').select('section_id').eq('id', id).maybeSingle();
+    if (error) throw error;
+    const blocked = data?.section_id && await isArchivedRow(supabase, 'sections', data.section_id);
+    return blocked ? { error: "Restore this student's section first" } : {};
+  },
+}));
 
 module.exports = router;
