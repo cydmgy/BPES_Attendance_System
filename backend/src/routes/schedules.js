@@ -14,6 +14,7 @@ const { localDateStr } = require('../utils/time');
 const { addDays } = require('../utils/report');
 const { DAYS, isUuid, normTime, dayNameOf, overlaps, scheduleDbError } = require('../utils/schedule');
 const { logAudit } = require('../utils/audit');
+const { isArchivedRow } = require('../utils/archive');
 
 const SELECT = `id, subject_id, section_id, room_id, teacher_id, day_of_week, start_time, end_time, status,
   subjects(id, name, code), sections(id, section_name, grade_level), rooms(id, name),
@@ -28,6 +29,14 @@ const isArchived = async id => {
   return !!data;
 };
 const ARCHIVED = 'That teacher is archived';
+
+// The 400 message for the first archived [table, id] pair, or null; pairs without an id are skipped.
+async function archivedMessage(pairs) {
+  for (const [table, id] of pairs) {
+    if (id && await isArchivedRow(supabase, table, id)) return `That ${table.slice(0, -1)} is archived`;
+  }
+  return null;
+}
 
 const dayOrder = (a, b) => DAYS.indexOf(a.day_of_week) - DAYS.indexOf(b.day_of_week) || a.start_time.localeCompare(b.start_time);
 
@@ -79,7 +88,7 @@ const fail = (res, status, error, extra) => res.status(status).json({ error, ...
 async function loadSchedule(id) {
   if (!isUuid(id)) return null;
   const { data } = await supabase.from('schedules')
-    .select('id, teacher_id, section_id, subject_id, day_of_week, start_time, end_time').eq('id', id).maybeSingle();
+    .select('id, teacher_id, section_id, subject_id, room_id, day_of_week, start_time, end_time').eq('id', id).maybeSingle();
   return data;
 }
 
@@ -165,6 +174,10 @@ router.post('/', async (req, res) => {
     if (!start || !end) return fail(res, 400, 'start_time and end_time must be HH:MM');
     if (end <= start) return fail(res, 400, 'End time must be after start time');
 
+    // Before the section select below, which ignores its error: a failed lookup here is a 500.
+    const gone = await archivedMessage([['sections', section_id], ['subjects', subject_id]]);
+    if (gone) return fail(res, 400, gone);
+
     const { data: section } = await supabase.from('sections').select('home_room_id').eq('id', section_id).maybeSingle();
     if (!section) return fail(res, 400, 'Section does not exist');
     if (!section.home_room_id) return fail(res, 400, 'Assign a home room to this section first');
@@ -233,6 +246,11 @@ router.put('/:id', async (req, res) => {
       const { data: sec } = await supabase.from('sections').select('home_room_id').eq('id', cur.section_id).maybeSingle();
       if (sec?.home_room_id) u.room_id = sec.home_room_id;
     }
+    // A restore checks everything it will run with; any other edit only a newly chosen subject.
+    const gone = await archivedMessage(u.status === 'active'
+      ? [['sections', cur.section_id], ['subjects', u.subject_id ?? cur.subject_id], ['rooms', u.room_id ?? cur.room_id]]
+      : [['subjects', changed('subject_id') && u.subject_id]]);
+    if (gone) return fail(res, 400, gone);
 
     const { error } = await supabase.from('schedules').update(u).eq('id', req.params.id);
     if (error) {

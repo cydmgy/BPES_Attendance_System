@@ -37,17 +37,13 @@ router.post('/clear-tap', auth, adminOnly, (req, res) => {
 });
 
 // Room from the payload's room_id, else from the reader's device_id (rooms.device_id). No guessing.
+// An archived room counts as unmapped.
 async function resolveRoom(roomId, deviceId) {
-  if (roomId) {
-    if (!isUuid(roomId)) return null;
-    const { data, error } = await supabase.from('rooms').select('id, name').eq('id', roomId).maybeSingle();
-    if (error) throw error;
-    return data;
-  }
-  if (!deviceId) return null;
-  const { data, error } = await supabase.from('rooms').select('id, name').eq('device_id', deviceId).maybeSingle();
+  if (roomId ? !isUuid(roomId) : !deviceId) return null;
+  const { data, error } = await supabase.from('rooms').select('id, name, archived_at')
+    .eq(roomId ? 'id' : 'device_id', roomId || deviceId).maybeSingle();
   if (error) throw error;
-  return data;
+  return data?.archived_at ? null : data;
 }
 
 // The active period this tap belongs to in this room today, or null.
