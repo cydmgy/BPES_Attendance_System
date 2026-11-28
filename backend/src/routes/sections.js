@@ -8,13 +8,17 @@ const { isUuid } = require('../utils/schedule');
 const { parseGradeLevel } = require('../utils/section');
 const { logAudit } = require('../utils/audit');
 const { teachesSection } = require('../utils/access');
+const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 
-const SELECT = 'id, section_name, grade_level, home_room_id, created_at, rooms:home_room_id(id, name)';
+const SELECT = 'id, section_name, grade_level, home_room_id, created_at, archived_at, rooms:home_room_id(id, name)';
+const DUPLICATE = 'A section with that name already exists. If it is not listed, tick Show archived and restore it.';
 
-// GET /api/sections
+// GET /api/sections — active sections (?include_archived=1 lists everyone)
 router.get('/', auth, async (req, res) => {
   try {
-    const { data, error } = await supabase.from('sections').select(SELECT).order('section_name');
+    let query = supabase.from('sections').select(SELECT).order('section_name');
+    if (req.query.include_archived !== '1') query = query.is('archived_at', null);
+    const { data, error } = await query;
     if (error) throw error;
     return res.json({ sections: data || [] });
   } catch (err) {
@@ -31,7 +35,7 @@ router.get('/:id/students', auth, async (req, res) => {
       return res.status(403).json({ error: 'Not your section' });
     }
     const { data, error } = await supabase.from('students')
-      .select('id, full_name, student_id').eq('section_id', req.params.id).order('full_name');
+      .select('id, full_name, student_id').eq('section_id', req.params.id).is('archived_at', null).order('full_name');
     if (error) throw error;
     return res.json(data || []);
   } catch (err) {
@@ -49,10 +53,11 @@ router.post('/', auth, adminOnly, async (req, res) => {
     if (roomId && !isUuid(roomId)) return res.status(400).json({ error: 'Invalid home room' });
     const grade = parseGradeLevel(req.body.grade_level);
     if (grade === undefined) return res.status(400).json({ error: 'Grade level must be a whole number from 1 to 6' });
+    if (roomId && await isArchivedRow(supabase, 'rooms', roomId)) return res.status(400).json({ error: 'That room is archived' });
 
     const { data, error } = await supabase
       .from('sections').insert({ section_name: name, home_room_id: roomId, grade_level: grade }).select(SELECT).single();
-    if (error?.code === '23505') return res.status(409).json({ error: 'A section with this name already exists' });
+    if (error?.code === '23505') return res.status(409).json({ error: DUPLICATE });
     if (error?.code === '23503') return res.status(400).json({ error: 'Home room does not exist' });
     if (error) throw error;
     await logAudit(req, { action: 'create', entity: 'section', entityId: data.id, summary: `Created section "${data.section_name}"` });
@@ -85,6 +90,7 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
       const roomId = req.body.home_room_id || null;
       if (roomId && !isUuid(roomId)) return res.status(400).json({ error: 'Invalid home room' });
       if (roomId !== current.home_room_id) {
+        if (roomId && await isArchivedRow(supabase, 'rooms', roomId)) return res.status(400).json({ error: 'That room is archived' });
         // Schedules copy the home room when created, so moving it under live schedules would orphan them.
         const { count, error: cErr } = await supabase.from('schedules')
           .select('id', { count: 'exact', head: true }).eq('section_id', current.id).eq('status', 'active');
@@ -94,9 +100,10 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
       }
     }
     if (!Object.keys(updates).length) return res.status(400).json({ error: 'No update fields provided' });
+    if (await isArchivedRow(supabase, 'sections', current.id)) return res.status(409).json({ error: 'This section is archived: restore it first' });
 
     const { data, error } = await supabase.from('sections').update(updates).eq('id', current.id).select(SELECT).single();
-    if (error?.code === '23505') return res.status(409).json({ error: 'A section with this name already exists' });
+    if (error?.code === '23505') return res.status(409).json({ error: DUPLICATE });
     if (error?.code === '23503') return res.status(400).json({ error: 'Home room does not exist' });
     if (error) throw error;
 
@@ -108,24 +115,53 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
   }
 });
 
-// DELETE /api/sections/:id — cascades to the section's schedules; blocked once any class session exists
+// DELETE /api/sections/:id — delete a section with no history; archive one that has any
 router.delete('/:id', auth, adminOnly, async (req, res) => {
   try {
-    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Section not found' });
-    // students.section_id is ON DELETE SET NULL: deleting would silently un-section them all
-    const { count, error: cErr } = await supabase.from('students')
-      .select('id', { count: 'exact', head: true }).eq('section_id', req.params.id);
-    if (cErr) throw cErr;
-    if (count > 0) return res.status(409).json({ error: 'Section has enrolled students: move them first' });
-    const { data: gone, error } = await supabase.from('sections').delete().eq('id', req.params.id).select('section_name');
+    const id = req.params.id;
+    if (!isUuid(id)) return res.status(404).json({ error: 'Section not found' });
+    const { count: students, error: stErr } = await supabase.from('students')
+      .select('id', { count: 'exact', head: true }).eq('section_id', id).is('archived_at', null);
+    if (stErr) throw stErr;
+    if (students > 0) return res.status(409).json({ error: 'Section has enrolled students: delete them first' });
+    const { count: active, error: schErr } = await supabase.from('schedules')
+      .select('id', { count: 'exact', head: true }).eq('section_id', id).eq('status', 'active');
+    if (schErr) throw schErr;
+    if (active > 0) return res.status(409).json({ error: 'Archive this section\'s schedules first' });
+
+    const refs = [['schedules', 'section_id'], ['students', 'section_id'], ['daily_presence', 'section_id']];
+    if (await hasHistory(supabase, refs, id)) {
+      const { data: done, error: archErr } = await supabase.from('sections')
+        .update({ archived_at: new Date().toISOString() }).eq('id', id).select('section_name');
+      if (archErr) throw archErr;
+      if (!done?.length) return res.status(404).json({ error: 'Section not found' });
+      await logAudit(req, { action: 'archive', entity: 'section', entityId: id, summary: `Archived section "${done[0].section_name}"` });
+      return res.json({ success: true, archived: true, message: 'Section archived (it has history)' });
+    }
+
+    const { data: gone, error } = await supabase.from('sections').delete().eq('id', id).select('section_name');
     if (error?.code === '23503') return res.status(409).json({ error: 'Section has class session history and cannot be deleted' });
     if (error) throw error;
-    await logAudit(req, { action: 'delete', entity: 'section', entityId: req.params.id, summary: `Deleted section "${gone?.[0]?.section_name ?? req.params.id}"` });
-    return res.json({ success: true });
+    if (!gone?.length) return res.status(404).json({ error: 'Section not found' });
+    await logAudit(req, { action: 'delete', entity: 'section', entityId: id, summary: `Deleted section "${gone[0].section_name}"` });
+    return res.json({ success: true, archived: false, message: 'Section deleted' });
   } catch (err) {
     console.error('[DELETE /sections/:id]', err);
     return res.status(500).json({ error: 'Failed to delete section' });
   }
 });
+
+// POST /api/sections/:id/restore — an archived home room is dropped rather than brought back
+router.post('/:id/restore', auth, adminOnly, restoreRoute({
+  table: 'sections',
+  entity: 'section',
+  nameColumn: 'section_name',
+  prepare: async id => {
+    const { data, error } = await supabase.from('sections').select('home_room_id').eq('id', id).maybeSingle();
+    if (error) throw error;
+    const dropRoom = data?.home_room_id && await isArchivedRow(supabase, 'rooms', data.home_room_id);
+    return dropRoom ? { set: { home_room_id: null } } : {};
+  },
+}));
 
 module.exports = router;

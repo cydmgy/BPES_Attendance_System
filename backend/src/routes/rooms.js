@@ -5,14 +5,17 @@ const supabase = require('../supabase');
 const auth = require('../middleware/auth');
 const adminOnly = require('../middleware/adminOnly');
 const { logAudit } = require('../utils/audit');
+const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 
-// GET /api/rooms — list all rooms
+// GET /api/rooms — list active rooms (?include_archived=1 lists everyone)
 router.get('/', auth, async (req, res) => {
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('rooms')
       .select('*')
       .order('name', { ascending: true });
+    if (req.query.include_archived !== '1') query = query.is('archived_at', null);
+    const { data, error } = await query;
 
     if (error) throw error;
     return res.json({ rooms: data || [] });
@@ -87,6 +90,7 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: 'No update fields provided' });
     }
+    if (await isArchivedRow(supabase, 'rooms', req.params.id)) return res.status(409).json({ error: 'This room is archived: restore it first' });
 
     const { data, error } = await supabase
       .from('rooms')
@@ -110,24 +114,50 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
   }
 });
 
-// DELETE /api/rooms/:id — delete a room
+// DELETE /api/rooms/:id — delete a room with no history; archive one that has any (its reader is freed)
 router.delete('/:id', auth, adminOnly, async (req, res) => {
   try {
+    const id = req.params.id;
+    const { count: active, error: schErr } = await supabase.from('schedules')
+      .select('id', { count: 'exact', head: true }).eq('room_id', id).eq('status', 'active');
+    if (schErr) throw schErr;
+    if (active > 0) return res.status(409).json({ error: 'This room has active schedules: archive them first' });
+    const { count: homes, error: homeErr } = await supabase.from('sections')
+      .select('id', { count: 'exact', head: true }).eq('home_room_id', id).is('archived_at', null);
+    if (homeErr) throw homeErr;
+    if (homes > 0) return res.status(409).json({ error: 'This room is a section\'s home room: choose another one first' });
+
+    const refs = [['schedules', 'room_id'], ['attendance_logs', 'room_id'], ['sections', 'home_room_id']];
+    if (await hasHistory(supabase, refs, id)) {
+      // Read the reader first: the update's returned row already has it cleared.
+      const { data: room, error: readErr } = await supabase.from('rooms').select('device_id').eq('id', id).maybeSingle();
+      if (readErr) throw readErr;
+      const { data: done, error: archErr } = await supabase.from('rooms')
+        .update({ archived_at: new Date().toISOString(), device_id: null }).eq('id', id).select('name');
+      if (archErr) throw archErr;
+      if (!done?.length) return res.status(404).json({ error: 'Room not found' });
+      await logAudit(req, { action: 'archive', entity: 'room', entityId: id, summary: `Archived room "${done[0].name}"${room?.device_id ? ` (freed reader ${room.device_id})` : ''}` });
+      return res.json({ success: true, archived: true, message: 'Room archived (it has history)' });
+    }
+
     const { data: gone, error } = await supabase
       .from('rooms')
       .delete()
-      .eq('id', req.params.id)
+      .eq('id', id)
       .select('name');
 
     if (error?.code === '23503') return res.status(409).json({ error: 'This room is used by schedules (including archived ones); move them to another room first' });
     if (error) throw error;
     if (!gone?.length) return res.status(404).json({ error: 'Room not found' });
-    await logAudit(req, { action: 'delete', entity: 'room', entityId: req.params.id, summary: `Deleted room "${gone[0].name}"` });
-    return res.json({ success: true, message: 'Room deleted successfully' });
+    await logAudit(req, { action: 'delete', entity: 'room', entityId: id, summary: `Deleted room "${gone[0].name}"` });
+    return res.json({ success: true, archived: false, message: 'Room deleted successfully' });
   } catch (err) {
     console.error('[DELETE /rooms/:id]', err);
     return res.status(500).json({ error: 'Failed to delete room' });
   }
 });
+
+// POST /api/rooms/:id/restore — the reader was freed on archive, so the admin assigns it again
+router.post('/:id/restore', auth, adminOnly, restoreRoute({ table: 'rooms', entity: 'room', nameColumn: 'name' }));
 
 module.exports = router;
