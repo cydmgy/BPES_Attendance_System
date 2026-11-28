@@ -13,6 +13,7 @@ const auth = require('../middleware/auth');
 const { withSectionName } = require('../utils/section');
 const { canReviewLeave, teacherSectionIds } = require('../utils/access');
 const { logAudit } = require('../utils/audit');
+const { isArchivedRow } = require('../utils/archive');
 const { localDateStr } = require('../utils/time');
 const { isUuid, dayNameOf } = require('../utils/schedule');
 const { LEAVE_TYPES, leaveCoversPeriod, leaveTypesConflict } = require('../utils/leave');
@@ -62,6 +63,8 @@ router.post('/', auth, async (req, res) => {
     // student_id may be an LRN: resolve it to the database id
     student_id = await resolveStudentId(student_id);
     if (!student_id) return res.status(404).json({ error: 'Student record not found' });
+    // Not inside resolveStudentId: reading old leave of an archived student uses it too
+    if (await isArchivedRow(supabase, 'students', student_id)) return res.status(404).json({ error: 'Student record not found' });
 
     // One request per day and part of the day: a whole day clashes with everything, a half day with the same half
     const { data: sameDay } = await supabase
@@ -301,6 +304,10 @@ router.patch('/:id', auth, async (req, res) => {
     // when they roll students in (roll_in_students), so nothing is invented for them here.
     let excusedSessions = 0;
     if (action === 'approved') {
+      // before any write: the excuse loop writes logs before the status changes
+      if (await isArchivedRow(supabase, 'students', leave.student_id)) {
+        return res.status(409).json({ error: 'This student is archived: restore them first' });
+      }
       const { data: student } = await supabase
         .from('students').select('section_id, rfid_uid').eq('id', leave.student_id).maybeSingle();
 

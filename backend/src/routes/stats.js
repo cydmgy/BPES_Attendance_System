@@ -14,17 +14,19 @@ const count = (table, filter) => {
   return filter ? filter(q) : q;
 };
 
+const notArchived = q => q.is('archived_at', null);
+
 router.get('/overview', auth, adminOnly, async (req, res) => {
   try {
     const results = await Promise.all([
-      count('students'),
-      count('instructors', q => q.is('archived_at', null)),
-      count('sections'),
-      count('subjects'),
-      count('rooms'),
+      count('students', notArchived),
+      count('instructors', notArchived),
+      count('sections', notArchived),
+      count('subjects', notArchived),
+      count('rooms', notArchived),
       count('schedules', q => q.eq('status', 'active')),
       count('leave_requests', q => q.eq('status', 'pending')),
-      supabase.from('students').select('sections(section_name)'), // rows, for the per-section chart
+      notArchived(supabase.from('students').select('sections(section_name)')), // rows, for the per-section chart
     ]);
     const failed = results.find(r => r.error);
     if (failed) throw failed.error;

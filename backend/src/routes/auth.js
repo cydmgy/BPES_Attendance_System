@@ -71,7 +71,7 @@ router.post('/student', async (req, res) => {
     if (errId) throw errId;
 
     // One answer for an unknown LRN and a wrong PIN, so the form cannot be used to list accounts.
-    if (!(await verifyPassword(pin, student?.pin || DUMMY_HASH)) || !student?.pin) {
+    if (!(await verifyPassword(pin, student?.pin || DUMMY_HASH)) || !student?.pin || student.archived_at) { // archived looks like a wrong password
       return res.status(401).json({
         success: false,
         code: 'INCORRECT_PASSWORD',
@@ -249,7 +249,7 @@ router.post('/refresh', auth, async (req, res) => {
     if (u.id !== BUILT_IN_ADMIN_ID) {
       const isStudent = u.role === 'student';
       const { data: account, error } = await supabase.from(isStudent ? 'students' : 'instructors')
-        .select(isStudent ? 'id' : 'id, archived_at, role').eq('id', u.id).maybeSingle();
+        .select(isStudent ? 'id, archived_at' : 'id, archived_at, role').eq('id', u.id).maybeSingle();
       if (error) throw error;
       if (!account || account.archived_at) return res.status(401).json(expired);
       if (!isStudent) role = account.role || 'instructor'; // a demoted instructor-admin loses admin at the next refresh

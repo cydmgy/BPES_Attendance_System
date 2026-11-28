@@ -71,7 +71,7 @@ async function periodsFor(req, res, date) {
     if (!student) {
       const sectionIds = [...new Set(periods.map(p => p.section_id))];
       const { data: studs, error: rErr } = await supabase.from('students')
-        .select('id, full_name, student_id, section_id').in('section_id', sectionIds).order('full_name');
+        .select('id, full_name, student_id, section_id, archived_at').in('section_id', sectionIds).order('full_name');
       if (rErr) throw rErr;
       for (const s of studs) {
         if (!rosterBySection.has(s.section_id)) rosterBySection.set(s.section_id, []);
@@ -98,7 +98,9 @@ async function periodsFor(req, res, date) {
         teacher: p.teacher,
       };
       if (student) return { ...base, badge: studentBadge(s, s && logBy.get(`${s.id}:${student.id}`)?.status) };
-      const roster = (rosterBySection.get(p.section_id) || []).map(st => {
+      // an archived student stays only on periods where they have a log (history)
+      const members = (rosterBySection.get(p.section_id) || []).filter(st => !st.archived_at || logBy.has(`${s?.id}:${st.id}`));
+      const roster = members.map(st => {
         const log = s && logBy.get(`${s.id}:${st.id}`);
         return { ...st, log_id: log?.id || null, log_status: log?.status || null, log_time: log?.timestamp || null, badge: studentBadge(s, log?.status) };
       });

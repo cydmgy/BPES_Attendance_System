@@ -3,9 +3,9 @@
 const { isUuid } = require('./schedule');
 
 // { section_id } for a section id or an exact section name; {} when neither is given;
-// null when the id / name does not match a section (callers answer 400).
+// null when the id / name does not match a section or it is archived (callers answer 400).
 async function sectionFields(client, { section_id, section }) {
-  let q = client.from('sections').select('id');
+  let q = client.from('sections').select('id, archived_at');
   if (section_id) {
     if (!isUuid(section_id)) return null;
     q = q.eq('id', section_id);
@@ -15,7 +15,7 @@ async function sectionFields(client, { section_id, section }) {
     q = q.eq('section_name', name);
   }
   const { data } = await q.maybeSingle();
-  return data ? { section_id: data.id } : null;
+  return data && !data.archived_at ? { section_id: data.id } : null;
 }
 
 // Responses keep a plain `section` display name (what the portals show): lifts the embedded
