@@ -1,6 +1,7 @@
 // Archive instead of delete: a row with history gets archived_at, one without is deleted.
 const supabase = require('../supabase');
 const { logAudit } = require('./audit');
+const { isUuid } = require('./schedule');
 
 // True if any [table, column] ref points at this id. Throws on any failed lookup: it must not read as "no history".
 async function hasHistory(client, refs, id) {
@@ -24,6 +25,7 @@ function restoreRoute({ table, entity, nameColumn, prepare }) {
   return async (req, res) => {
     try {
       const { id } = req.params;
+      if (!isUuid(id)) return res.status(404).json({ error: `${label} not found` });
       const extra = prepare ? await prepare(id) : {};
       if (extra.error) return res.status(409).json({ error: extra.error });
       const { data, error } = await supabase.from(table)

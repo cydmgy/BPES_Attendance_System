@@ -6,6 +6,7 @@ const auth = require('../middleware/auth');
 const adminOnly = require('../middleware/adminOnly');
 const { cleanSubjectBody } = require('../utils/subject');
 const { logAudit } = require('../utils/audit');
+const { isUuid } = require('../utils/schedule');
 const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 
 const DUPLICATE = 'A subject with that name already exists. If it is not listed, tick Show archived and restore it.';
@@ -50,6 +51,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
 // PUT /api/subjects/:id — update a subject (admin)
 router.put('/:id', auth, adminOnly, async (req, res) => {
   try {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Subject not found' });
     const clean = cleanSubjectBody(req.body, { partial: true });
     if (!clean.ok) return res.status(400).json({ error: clean.error });
     if (await isArchivedRow(supabase, 'subjects', req.params.id)) return res.status(409).json({ error: 'This subject is archived: restore it first' });
@@ -78,6 +80,7 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
 // archived, because the foreign keys cascade and would wipe them.
 router.delete('/:id', auth, adminOnly, async (req, res) => {
   try {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Subject not found' });
     const id = req.params.id;
     const { count: active, error: cErr } = await supabase.from('schedules')
       .select('id', { count: 'exact', head: true }).eq('subject_id', id).eq('status', 'active');

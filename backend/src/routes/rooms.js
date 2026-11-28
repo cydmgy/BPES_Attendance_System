@@ -5,6 +5,7 @@ const supabase = require('../supabase');
 const auth = require('../middleware/auth');
 const adminOnly = require('../middleware/adminOnly');
 const { logAudit } = require('../utils/audit');
+const { isUuid } = require('../utils/schedule');
 const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 
 // GET /api/rooms — list active rooms (?include_archived=1 lists everyone)
@@ -86,6 +87,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
 // PUT /api/rooms/:id — update an existing room
 router.put('/:id', auth, adminOnly, async (req, res) => {
   try {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Room not found' });
     const updates = cleanFields(req.body, false);
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: 'No update fields provided' });
@@ -117,6 +119,7 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
 // DELETE /api/rooms/:id — delete a room with no history; archive one that has any (its reader is freed)
 router.delete('/:id', auth, adminOnly, async (req, res) => {
   try {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Room not found' });
     const id = req.params.id;
     const { count: active, error: schErr } = await supabase.from('schedules')
       .select('id', { count: 'exact', head: true }).eq('room_id', id).eq('status', 'active');

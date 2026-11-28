@@ -186,6 +186,7 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: 'No valid update fields provided' });
     }
+    if (await isArchivedRow(supabase, 'students', req.params.id)) return res.status(409).json({ error: 'This student is archived: restore them first' });
 
     const { data, error } = await supabase
       .from('students')
@@ -217,6 +218,7 @@ router.put('/:id/password', auth, adminOnly, async (req, res) => {
   try {
     const pw = String((req.body || {}).new_password ?? '').trim();
     if (pw.length < 4) return res.status(400).json({ error: 'The new password must be at least 4 characters' });
+    if (await isArchivedRow(supabase, 'students', req.params.id)) return res.status(409).json({ error: 'This student is archived: restore them first' });
 
     const { data, error } = await supabase
       .from('students')
