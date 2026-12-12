@@ -1208,7 +1208,7 @@ async function deleteRoom(id) {
 
 // ── Schedules ────────────────────────────────────────────────
 
-const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 async function loadAdminSchedules() {
   const tbody = byId('adm-schedules-tbody');

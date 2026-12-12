@@ -2,6 +2,7 @@
 // A plain browser script (window.TeacherSchedule) that also exports itself for node tests.
 (function (root) {
   const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const DAY_ORDER = [...WEEKDAYS, 'Saturday', 'Sunday'];
 
   const minutes = t => { const [h, m] = String(t).split(':'); return Number(h) * 60 + Number(m); };
 
@@ -13,8 +14,9 @@
   // cluster and sit in side-by-side lanes; touching ones (a.end === b.start) do not overlap.
   // One-off substitutions are not part of it.
   function buildWeekCalendar(schedules, selfId) {
-    const active = (schedules || []).filter(s => s.status === 'active' && [...WEEKDAYS, 'Saturday'].includes(s.day_of_week));
-    const days = active.some(s => s.day_of_week === 'Saturday') ? [...WEEKDAYS, 'Saturday'] : WEEKDAYS.slice();
+    const active = (schedules || []).filter(s => s.status === 'active' && DAY_ORDER.includes(s.day_of_week));
+    // weekend columns appear only when there is a class on that day
+    const days = DAY_ORDER.filter(d => WEEKDAYS.includes(d) || active.some(s => s.day_of_week === d));
     const blocks = Object.fromEntries(days.map(d => [d, []]));
     if (!active.length) return { days, start: null, end: null, hours: [], blocks };
 
@@ -57,8 +59,6 @@
     }
     return { days, start, end, hours, blocks };
   }
-
-  const DAY_ORDER = [...WEEKDAYS, 'Saturday'];
 
   // "My Classes": what a teacher handles, as Grade > Section > Subject with each subject's weekly slots.
   // Grades ascend with "no grade" (null) last; teaching a subject at all makes the role 'own', otherwise 'co'.

@@ -1,6 +1,6 @@
 // Pure helpers shared by the schedule/section routes (no DB access, unit-tested).
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isUuid = v => typeof v === 'string' && UUID_RE.test(v);
@@ -16,7 +16,7 @@ function dayNameOf(dateStr) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return null;
   const d = new Date(`${dateStr}T00:00:00Z`);
   if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== dateStr) return null;
-  return ['Sunday', ...DAYS][d.getUTCDay()];
+  return DAYS[(d.getUTCDay() + 6) % 7]; // DAYS starts on Monday, getUTCDay() on Sunday
 }
 
 // Half-open ranges, same as the DB constraints: back-to-back periods do not overlap.
