@@ -717,6 +717,7 @@ async function changeTeacherPassword(id) {
   const pw = prompt(`New password for ${t.full_name} (at least 6 characters). Their current one stops working.`);
   if (pw === null) return;
   if (pw.trim().length < 6) { notify('admin', 'Password must be at least 6 characters', 'danger'); return; }
+  if (pw.length > 128) { notify('admin', 'Password must be 128 characters or fewer', 'danger'); return; }
   try {
     await axios.put(`${API_BASE}/api/teachers/${id}`, { password: pw.trim() });
     notify('admin', `Password changed for "${escapeHtml(t.full_name)}"`, 'success');

@@ -334,6 +334,14 @@ async function submitStudentLeave(e) {
     return;
   }
 
+  const requesterText = requester ? ` [Filed by: ${requester}]` : '';
+  if ((reasonText + requesterText).length > 500) {
+    if (alertEl) {
+      alertEl.innerHTML = `<div class="alert alert-danger py-2 small mb-3"><i class="fas fa-circle-exclamation me-1"></i> Reason must be 500 characters or fewer.</div>`;
+    }
+    return;
+  }
+
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Submitting...';
@@ -341,7 +349,6 @@ async function submitStudentLeave(e) {
   setLeavePickerLocked(true);
 
   try {
-    const requesterText = requester ? ` [Filed by: ${requester}]` : '';
     const formattedReason = `${reasonText}${requesterText}`;
 
     if (alertEl) alertEl.innerHTML = '';

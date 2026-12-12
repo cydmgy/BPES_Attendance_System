@@ -45,6 +45,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
 // DELETE /api/no-class-days/:day — does not un-cancel sessions
 router.delete('/:day', auth, adminOnly, async (req, res) => {
   try {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(req.params.day)) return res.status(400).json({ error: 'day must be YYYY-MM-DD' });
     const { error } = await supabase.from('no_class_days').delete().eq('day', req.params.day);
     if (error?.code === '22007' || error?.code === '22008') return res.status(400).json({ error: 'Invalid day' });
     if (error) throw error;

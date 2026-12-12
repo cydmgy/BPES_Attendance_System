@@ -73,6 +73,7 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
 }));
 app.use(express.json());
+app.use((req, res, next) => { req.body = req.body || {}; next(); }); // a request with no body reads as {}
 
 // Serve static frontend files
 app.use(express.static(path.join(__dirname, '../frontend')));
@@ -154,6 +155,10 @@ app.use((req, res) => {
 
 // ── Global error handler ───────────────────────────────────────
 app.use((err, req, res, next) => {
+  const status = err.status ?? err.statusCode;
+  if (status >= 400 && status < 500) { // e.g. malformed JSON (400) or a body over the limit (413); fixed text, never the body
+    return res.status(status).json({ error: status === 413 ? 'Request body too large' : 'Malformed request' });
+  }
   console.error('[UNHANDLED ERROR]', err);
   res.status(500).json({ error: 'Internal server error' });
 });

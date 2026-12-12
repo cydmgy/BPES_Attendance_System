@@ -19,14 +19,20 @@ const { BUCKET: AVATAR_BUCKET } = require('../utils/avatar');
 const { logAudit } = require('../utils/audit');
 const { defaultStudentPassword } = require('../utils/password');
 const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
+const { cleanStr, cleanInt, LRN_RE, PHONE_RE } = require('../utils/validate');
+const { isUuid } = require('../utils/schedule');
 
 const RELATIONSHIPS = ['Mother', 'Father', 'Guardian', 'Sibling']; // the enrollment form's list
+const BAD_UID = { error: 'RFID card must be text of 40 characters or fewer' };
+const badUid = raw => raw !== undefined && raw !== null && (typeof raw !== 'string' || raw.length > 40);
 const SAFE_STUDENT_COLUMNS = 'id, rfid_uid, student_id, full_name, course, year_level, section_id, created_at, archived_at, sections(section_name)';
 
 // GET /api/students — list active students (with optional search; ?include_archived=1 lists everyone). Admin only: it carries card numbers and guardian phones.
 router.get('/', auth, adminOnly, async (req, res) => {
   try {
     const { search, course, year_level, section_id } = req.query;
+    if (cleanInt(year_level, { min: 1, max: 6, optional: true }) === null) return res.status(400).json({ error: 'year_level must be a whole number from 1 to 6' });
+    if (section_id !== undefined && !isUuid(section_id)) return res.status(400).json({ error: 'section_id is not valid' });
 
     let query = supabase
       .from('students')
@@ -56,16 +62,20 @@ router.post('/', auth, adminOnly, async (req, res) => {
   try {
     const { rfid_uid, student_id, full_name, course, year_level, section, section_id, guardian } = req.body || {};
 
-    if (!student_id || !full_name) {
-      return res.status(400).json({ error: 'student_id and full_name are required' });
+    const sid = cleanStr(student_id, { max: 20 });
+    const name = cleanStr(full_name, { max: 100 });
+    if (!sid || !name) return res.status(400).json({ error: 'student_id (max 20) and full_name (max 100) are required' });
+    if (!LRN_RE.test(sid)) return res.status(400).json({ error: 'Student ID may only contain letters, digits and dashes' });
+    const courseClean = cleanStr(course, { max: 100, optional: true });
+    const yearClean = cleanInt(year_level, { min: 1, max: 6, optional: true });
+    if (courseClean === null || yearClean === null) return res.status(400).json({ error: 'Course must be 100 characters or fewer and year level a whole number from 1 to 6' });
+    if (guardian !== undefined && guardian !== null && (typeof guardian !== 'object' || Array.isArray(guardian))) return res.status(400).json({ error: 'Guardian is not valid' });
+    const gName = cleanStr(guardian?.full_name, { max: 100, optional: true });
+    const gPhone = cleanStr(guardian?.phone_number, { max: 20, optional: true });
+    if (gName === null || gPhone === null || (gPhone && !PHONE_RE.test(gPhone))) {
+      return res.status(400).json({ error: 'Guardian name must be 100 characters or fewer and the phone number 20 or fewer (digits, + - ( ) and spaces)' });
     }
-    // Column sizes: student_id 20, full_name 100, guardian name 100, guardian phone 20 (checked before anything is written)
-    if (String(student_id).trim().length > 20 || String(full_name).trim().length > 100) {
-      return res.status(400).json({ error: 'Student ID must be 20 characters or fewer and the name 100 or fewer' });
-    }
-    if (String(guardian?.full_name ?? '').trim().length > 100 || String(guardian?.phone_number ?? '').trim().length > 20) {
-      return res.status(400).json({ error: 'Guardian name must be 100 characters or fewer and the phone number 20 or fewer' });
-    }
+    if (badUid(rfid_uid)) return res.status(400).json(BAD_UID);
 
     // Accounts only come from card enrollment: no card, no account.
     const formattedRfid = normalizeUid(rfid_uid ?? '').colon;
@@ -80,18 +90,19 @@ router.post('/', auth, adminOnly, async (req, res) => {
     const relationship = String(guardian?.relationship || 'Guardian').trim();
     if (!RELATIONSHIPS.includes(relationship)) return res.status(400).json({ error: `Guardian relationship must be one of: ${RELATIONSHIPS.join(', ')}` });
     let tempPassword;
-    try { tempPassword = defaultStudentPassword(full_name, student_id); }
+    try { tempPassword = defaultStudentPassword(name, sid); }
     catch (e) { return res.status(400).json({ error: 'Student ID (at least 4 characters) and a surname are needed to build the default password' }); }
 
     const newStudentData = {
       ...sec,
       rfid_uid: formattedRfid,
-      student_id: String(student_id).trim(),
-      full_name: String(full_name).trim(),
-      course: course ? String(course).trim() : 'Elementary',
-      year_level: year_level ? parseInt(year_level, 10) : 1,
+      student_id: sid,
+      full_name: name,
+      course: courseClean ?? 'Elementary',
+      year_level: yearClean ?? 1,
       pin: await hashPassword(tempPassword),
       must_change_password: true,
+      password_changed_at: null,
     };
 
     const { data, error } = await supabase
@@ -111,12 +122,12 @@ router.post('/', auth, adminOnly, async (req, res) => {
 
     let guardianSaved = true;
     // If guardian info was submitted, insert record into guardians table
-    if (guardian && (guardian.full_name || guardian.phone_number)) {
+    if (gName || gPhone) {
       // supabase-js resolves with { error } (a query builder has no .catch), so check it
       const { error: gErr } = await supabase.from('guardians').insert({
         student_id: data.id,
-        full_name: String(guardian.full_name || '').trim(),
-        phone_number: String(guardian.phone_number || '').trim(),
+        full_name: gName || '',
+        phone_number: gPhone || '',
         relationship
       });
       if (gErr) { console.warn('[POST /students] Failed to insert guardian record:', gErr.message); guardianSaved = false; }
@@ -164,6 +175,23 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
     const { rfid_uid, student_id, full_name, course, year_level, section, section_id } = req.body || {};
 
     const updates = {};
+    if (badUid(rfid_uid)) return res.status(400).json(BAD_UID);
+    if (student_id !== undefined) {
+      updates.student_id = cleanStr(student_id, { max: 20 });
+      if (!updates.student_id || !LRN_RE.test(updates.student_id)) return res.status(400).json({ error: 'Student ID is required (max 20 characters: letters, digits and dashes)' });
+    }
+    if (full_name !== undefined) {
+      updates.full_name = cleanStr(full_name, { max: 100 });
+      if (!updates.full_name) return res.status(400).json({ error: 'Name is required (max 100 characters)' });
+    }
+    if (course !== undefined) {
+      updates.course = cleanStr(course, { max: 100 });
+      if (!updates.course) return res.status(400).json({ error: 'Course is required (max 100 characters)' });
+    }
+    if (year_level !== undefined) {
+      updates.year_level = cleanInt(year_level, { min: 1, max: 6 });
+      if (updates.year_level === null) return res.status(400).json({ error: 'Year level must be a whole number from 1 to 6' });
+    }
     if (rfid_uid !== undefined) {
       updates.rfid_uid = normalizeUid(rfid_uid ?? '').colon;
       if (!updates.rfid_uid) return res.status(400).json({ error: 'A student must keep an RFID card' });
@@ -171,12 +199,6 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
         return res.status(409).json({ error: 'RFID UID already exists' });
       }
     }
-    if (student_id !== undefined) updates.student_id = String(student_id).trim();
-    if (full_name !== undefined)  updates.full_name = String(full_name).trim();
-    if (course !== undefined)     updates.course = String(course).trim();
-    if (year_level !== undefined) updates.year_level = parseInt(year_level, 10);
-    if (updates.student_id !== undefined && (!updates.student_id || updates.student_id.length > 20)) return res.status(400).json({ error: 'Student ID is required (max 20 characters)' });
-    if (updates.full_name !== undefined && (!updates.full_name || updates.full_name.length > 100)) return res.status(400).json({ error: 'Name is required (max 100 characters)' });
     if (section !== undefined || section_id !== undefined) {
       const sec = await sectionFields(supabase, { section_id, section });
       if (!sec?.section_id) return res.status(400).json({ error: 'A valid section is required' });
@@ -216,13 +238,13 @@ router.put('/:id', auth, adminOnly, async (req, res) => {
 // PUT /api/students/:id/password — admin sets a new password; the student must change it at next login
 router.put('/:id/password', auth, adminOnly, async (req, res) => {
   try {
-    const pw = String((req.body || {}).new_password ?? '').trim();
-    if (pw.length < 4) return res.status(400).json({ error: 'The new password must be at least 4 characters' });
+    const pw = cleanStr((req.body || {}).new_password, { min: 4, max: 128 });
+    if (!pw) return res.status(400).json({ error: 'The new password must be 4 to 128 characters' });
     if (await isArchivedRow(supabase, 'students', req.params.id)) return res.status(409).json({ error: 'This student is archived: restore them first' });
 
     const { data, error } = await supabase
       .from('students')
-      .update({ pin: await hashPassword(pw), must_change_password: true })
+      .update({ pin: await hashPassword(pw), must_change_password: true, password_changed_at: null })
       .eq('id', req.params.id)
       .select('id, full_name')
       .maybeSingle();

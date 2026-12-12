@@ -35,7 +35,7 @@ function cleanFileName(raw) {
   try { name = decodeURIComponent(name); } catch { /* keep the raw value */ }
   name = name.replace(/[\/\\\u0000-\u001f\u007f]/g, '').trim();
   name = Array.from(name).slice(0, 120).join('').trim(); // by code point, so the cut never leaves a lone surrogate
-  return name || 'attachment';
+  return name || 'file';
 }
 
 // Migration 010 not applied: the table (Postgres 42P01, PostgREST PGRST205, or PGRST200 for a missing embed) or the bucket is absent.

@@ -4,6 +4,7 @@ function cleanSubjectBody(body = {}, { partial }) {
   if (body.name !== undefined || !partial) {
     const name = String(body.name ?? '').trim();
     if (!name) return { ok: false, error: 'Subject name is required' };
+    if (name.length > 100) return { ok: false, error: 'Subject name must be 100 characters or fewer' };
     fields.name = name;
   }
   const raw = body.late_threshold_minutes;

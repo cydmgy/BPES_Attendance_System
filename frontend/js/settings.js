@@ -57,6 +57,8 @@ window.BpesSettings = (() => {
     }
     const minLen = role === 'student' ? 4 : 6;
     const e = escapeHtml;
+    const coolAt = me.password_change_allowed_at ? Date.parse(me.password_change_allowed_at) : 0;
+    const coolText = at => at > Date.now() ? `You can change your password again on ${e(new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }))}.` : '';
     const roleLabel = { admin: 'Admin', teacher: 'Teacher', student: 'Student' }[role] || '';
     const picture = `<div class="bpes-set-id">
          <span class="bpes-avatar bpes-avatar-lg" id="settings-avatar-preview" aria-hidden="true">${avatarInner(me.avatar_url, me.full_name)}</span>
@@ -95,11 +97,12 @@ window.BpesSettings = (() => {
         <section class="bpes-card bpes-set-card" aria-labelledby="settings-h-password">
           <h3 class="bpes-set-title" id="settings-h-password">Change password</h3>
           <form id="settings-password-form">
-            ${pwField('settings-current', 'Current password', 'autocomplete="current-password"')}
-            ${pwField('settings-new', 'New password', `autocomplete="new-password" minlength="${minLen}" aria-describedby="settings-new-help"`)}
+            ${pwField('settings-current', 'Current password', 'autocomplete="current-password" maxlength="128"')}
+            ${pwField('settings-new', 'New password', `autocomplete="new-password" minlength="${minLen}" maxlength="128" aria-describedby="settings-new-help"`)}
             <div class="bpes-set-help" id="settings-new-help">Use at least ${minLen} characters.</div>
             <div class="bpes-set-foot"><button type="submit" class="bpes-btn-primary bpes-set-btn">Change password</button></div>
           </form>
+          <div class="bpes-set-help mt-2" id="settings-cooldown">${coolText(coolAt)}</div>
         </section>
       </div>`;
     el.dataset.mounted = '1';
@@ -174,11 +177,13 @@ window.BpesSettings = (() => {
       ev.preventDefault();
       const current_password = el.querySelector('#settings-current').value;
       const new_password = el.querySelector('#settings-new').value;
+      if (!current_password) return notify(role, 'Enter your current password.', 'error');
       if (new_password.length < minLen) return notify(role, `New value must be at least ${minLen} characters.`, 'error');
       try {
         await axios.post(`${API_BASE}/api/account/change-password`, { current_password, new_password });
         ev.target.reset();
         notify(role, 'Password changed.');
+        if (me.role !== 'admin') el.querySelector('#settings-cooldown').textContent = coolText(Date.now() + 7 * 86400000); // matches the server's 7 days; admins are exempt
         window.dispatchEvent(new Event('bpes:password-changed'));
       } catch (err) { notify(role, errMsg(err, 'Could not change the password.'), 'error'); }
     });

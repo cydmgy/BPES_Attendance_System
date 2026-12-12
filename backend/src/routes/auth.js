@@ -48,11 +48,17 @@ const DUMMY_HASH = `${ITERATIONS}:${'0'.repeat(32)}:${'0'.repeat(128)}`;
 // '*' so a database without must_change_password (migration 011) still logs students in; the response lists its fields one by one.
 const STUDENT_COLUMNS = '*, sections(section_name)';
 
+// Login fields must be strings of at most 128 characters (a number or object would throw, a huge one costs hashing time).
+const badCreds = (...vals) => vals.some(v => v != null && (typeof v !== 'string' || v.length > 128));
+const CREDS_ERROR = { success: false, error: 'Login fields must be text of at most 128 characters' };
+
 // ── POST /api/auth/student ───────────────────────────────────────
 // Authenticate student by LRN (students.student_id, unique) + PIN.
 // A student with no PIN cannot log in: an admin sets one (PUT /api/students/:id/password).
 router.post('/student', async (req, res) => {
   try {
+    const { student_id, lrn, username, pin: rawPin, password } = req.body;
+    if (badCreds(student_id, lrn, username, rawPin, password)) return res.status(400).json(CREDS_ERROR);
     const identifier = String(req.body.student_id || req.body.lrn || req.body.username || '').trim();
     const pin = String(req.body.pin || req.body.password || '').trim();
 
@@ -118,6 +124,7 @@ router.post('/student', async (req, res) => {
 // Authenticate teacher by email + password (emails are unique; names are not)
 router.post('/teacher', async (req, res) => {
   try {
+    if (badCreds(req.body.email, req.body.password)) return res.status(400).json(CREDS_ERROR);
     const email = String(req.body.email || '').trim();
     const password = String(req.body.password || '').trim();
 
@@ -190,6 +197,7 @@ async function checkAdminPassword(password) {
 // ── POST /api/auth/admin ─────────────────────────────────────────
 router.post('/admin', async (req, res) => {
   try {
+    if (badCreds(req.body.username, req.body.full_name, req.body.password)) return res.status(400).json(CREDS_ERROR);
     const username = (req.body.username || req.body.full_name || '').trim().toLowerCase();
     const password = (req.body.password || '').trim();
 

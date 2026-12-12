@@ -7,6 +7,8 @@ const auth = require('../middleware/auth');
 const { logAudit } = require('../utils/audit');
 const { MAX_AVATAR_BYTES, AVATAR_TYPES, BUCKET, sniffAvatarType, avatarPath } = require('../utils/avatar');
 const { hashPassword, verifyPassword, checkAdminPassword } = require('./auth');
+const { canChange, cooldownEnd, formatCooldownDate } = require('../utils/cooldown');
+const { cleanStr } = require('../utils/validate');
 
 const ADMIN_ROW = { id: true }; // admin_settings is a single row
 // A teacher row can have role 'admin'; only the built-in admin (no instructor_id) uses admin_settings.
@@ -50,18 +52,18 @@ router.get('/me', async (req, res) => {
     const { role, id } = req.user;
     if (isAdmin(req)) {
       const { data } = await supabase.from('admin_settings').select('*').maybeSingle();
-      return res.json({ role, full_name: data?.display_name || 'Administrator', email: null, student_id: null, section: null, must_change_password: false, avatar_url: await signAvatar(data?.avatar_path) });
+      return res.json({ role, full_name: data?.display_name || 'Administrator', email: null, student_id: null, section: null, must_change_password: false, password_change_allowed_at: null, avatar_url: await signAvatar(data?.avatar_path) });
     }
     if (role === 'student') {
       const { data, error } = await supabase.from('students').select('*, sections(section_name)').eq('id', id).maybeSingle();
       if (error) throw error;
       if (!data) return res.status(404).json({ error: 'Account not found' });
-      return res.json({ role, full_name: data.full_name, email: null, student_id: data.student_id, section: data.sections?.section_name || null, must_change_password: !!data.must_change_password, avatar_url: await signAvatar(data.avatar_path) });
+      return res.json({ role, full_name: data.full_name, email: null, student_id: data.student_id, section: data.sections?.section_name || null, must_change_password: !!data.must_change_password, password_change_allowed_at: cooldownEnd(data.password_changed_at)?.toISOString() || null, avatar_url: await signAvatar(data.avatar_path) });
     }
     const { data, error } = await supabase.from('instructors').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
     if (!data) return res.status(404).json({ error: 'Account not found' });
-    return res.json({ role, full_name: data.full_name, email: data.email, student_id: null, section: null, must_change_password: false, avatar_url: await signAvatar(data.avatar_path) });
+    return res.json({ role, full_name: data.full_name, email: data.email, student_id: null, section: null, must_change_password: false, password_change_allowed_at: role === 'admin' ? null : cooldownEnd(data.password_changed_at)?.toISOString() || null, avatar_url: await signAvatar(data.avatar_path) });
   } catch (err) {
     console.error('[GET /api/account/me]', err);
     return res.status(500).json({ error: 'Failed to load account' });
@@ -73,25 +75,28 @@ router.post('/change-password', passwordLimiter, async (req, res) => {
   try {
     const { role, id } = req.user;
     const body = req.body || {};
-    const current = String(body.current_password || '').trim();
-    const next = String(body.new_password || '').trim();
+    const current = cleanStr(body.current_password, { max: 128 });
+    const next = cleanStr(body.new_password, { max: 128 });
     const min = role === 'student' ? 4 : 6;
-    if (!current || !next) return res.status(400).json({ error: 'current_password and new_password are required' });
+    if (!current || !next) return res.status(400).json({ error: 'current_password and new_password are required (max 128 characters)' });
     if (next.length < min) return res.status(400).json({ error: `New password must be at least ${min} characters` });
 
-    let ok, write;
+    let ok, write, changedAt = null;
     if (isAdmin(req)) {
       ok = await checkAdminPassword(current);
       write = hash => supabase.from('admin_settings').upsert({ ...ADMIN_ROW, password_hash: hash, updated_at: new Date().toISOString() });
     } else {
       const [table, col, extra] = role === 'student' ? ['students', 'pin', { must_change_password: false }] : ['instructors', 'password_hash', {}];
-      const { data, error } = await supabase.from(table).select(col).eq('id', id).maybeSingle();
+      const { data, error } = await supabase.from(table).select(`${col}, password_changed_at`).eq('id', id).maybeSingle();
       if (error) throw error;
       if (!data) return res.status(404).json({ error: 'Account not found' });
       ok = await verifyPassword(current, data[col]);
-      write = hash => supabase.from(table).update({ [col]: hash, ...extra }).eq('id', id);
+      changedAt = data.password_changed_at;
+      write = hash => supabase.from(table).update({ [col]: hash, ...extra, password_changed_at: new Date().toISOString() }).eq('id', id);
     }
     if (!ok) return res.status(400).json({ error: 'Current password is incorrect' }); // not 401: the portal treats 401 as an expired session
+    const wait = canChange(role === 'admin', changedAt); // instructor-admins are exempt too; the built-in admin has no column
+    if (wait) return res.status(400).json({ error: `You can change your password again on ${formatCooldownDate(wait)}.` });
 
     const { error: wErr } = await write(await hashPassword(next));
     if (wErr) throw wErr;

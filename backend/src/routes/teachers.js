@@ -10,6 +10,7 @@ const { logAudit } = require('../utils/audit');
 const { defaultTeacherPassword } = require('../utils/password');
 const { BUCKET } = require('../utils/avatar');
 const { localDateStr } = require('../utils/time');
+const { cleanStr, ID_RE } = require('../utils/validate');
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const TOO_LONG = { error: 'A value is too long' }; // Postgres 22001 safety net
@@ -20,6 +21,7 @@ const dupMessage = e => e.message.includes('rfid_uid') ? 'This RFID card is alre
 // A teacher's card is required (taps on the shared reader identify them): normalised and checked
 // against students too. Returns { value } or { error } (error is an HTTP-ready { status, error }).
 async function parseRfid(raw, teacherId = null) {
+  if (raw !== undefined && raw !== null && (typeof raw !== 'string' || raw.length > 40)) return { error: { status: 400, error: 'RFID card must be text of 40 characters or fewer' } };
   const value = normalizeUid(raw ?? '').colon;
   if (!value) return { error: { status: 400, error: 'An RFID card is required' } };
   if (await uidInUse(supabase, 'students', value) || await uidInUse(supabase, 'instructors', value, teacherId)) {
@@ -51,7 +53,8 @@ router.get('/', auth, adminOnly, async (req, res) => {
 router.post('/', auth, adminOnly, async (req, res) => {
   try {
     const { full_name, email, rfid_uid } = req.body;
-    const employee_id = String(req.body.employee_id ?? '').trim();
+    const employee_id = cleanStr(req.body.employee_id, { max: 20 });
+    if (!employee_id || !ID_RE.test(employee_id)) return res.status(400).json({ error: 'Teacher ID is required (letters and digits only, max 20)' });
 
     if (typeof full_name !== 'string' || !full_name.trim() || typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ error: 'Full name and email are required' });
@@ -72,7 +75,8 @@ router.post('/', auth, adminOnly, async (req, res) => {
       rfid_uid: rfid.value,
       full_name: full_name.trim(),
       email: email.trim().toLowerCase(),
-      password_hash: await hashPassword(password)
+      password_hash: await hashPassword(password),
+      password_changed_at: null
     };
 
     const { data, error } = await supabase
@@ -112,18 +116,22 @@ router.put('/:id', auth, async (req, res) => {
     // A teacher's own name goes through /api/account/profile and their email (the login) stays with the admin.
     const isAdmin = req.user?.role === 'admin';
     if (full_name !== undefined && isAdmin) {
-      updates.full_name = String(full_name).trim();
-      if (!updates.full_name || updates.full_name.length > 100) return res.status(400).json({ error: 'Full name is required (max 100 characters)' });
+      const name = cleanStr(full_name, { max: 100 }); // a non-string, empty or long value is null
+      if (name === null) return res.status(400).json({ error: 'Full name is required (max 100 characters)' });
+      updates.full_name = name;
     }
     if (email !== undefined && isAdmin) {
-      updates.email = String(email).trim().toLowerCase();
-      if (!EMAIL_RE.test(updates.email) || updates.email.length > 100) return res.status(400).json({ error: 'Enter a valid email address (max 100 characters)' });
+      const mail = cleanStr(email, { max: 100 });
+      if (mail === null || !EMAIL_RE.test(mail)) return res.status(400).json({ error: 'Enter a valid email address (max 100 characters)' });
+      updates.email = mail.toLowerCase();
     }
     if (password !== undefined) {
       // A teacher changes their own password in Settings (it checks the current one); here only an admin resets it.
       if (req.user?.role !== 'admin') return res.status(403).json({ error: 'Change your password in Settings' });
-      if (String(password).trim().length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
-      updates.password_hash = await hashPassword(String(password).trim());
+      const pw = cleanStr(password, { min: 6, max: 128 });
+      if (!pw) return res.status(400).json({ error: 'Password must be 6 to 128 characters' });
+      updates.password_hash = await hashPassword(pw);
+      updates.password_changed_at = null; // an admin reset lifts the cooldown
     }
 
     if (rfid_uid !== undefined && req.user?.role === 'admin') {

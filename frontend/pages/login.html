@@ -67,7 +67,7 @@
             <label for="login-password" class="bpes-label">Password</label>
             <div class="bpes-input-wrapper">
               <i class="fas fa-lock bpes-input-icon"></i>
-              <input type="password" id="login-password" class="bpes-input with-icon with-password-toggle" placeholder="••••••••" required autocomplete="current-password">
+              <input type="password" id="login-password" class="bpes-input with-icon with-password-toggle" maxlength="128" placeholder="••••••••" required autocomplete="current-password">
               <button type="button" class="bpes-password-toggle-btn" onclick="togglePasswordVisibility('login-password', this)" aria-label="Toggle password visibility" tabindex="-1">
                 <i class="fas fa-eye"></i>
               </button>

@@ -251,11 +251,11 @@
                 <div class="row g-3">
                   <div class="col-12 col-md-4">
                     <label for="enroll-id-input" class="bpes-label">Student ID</label>
-                    <input type="text" id="enroll-id-input" class="bpes-input" placeholder="e.g. 109283740192" required>
+                    <input type="text" id="enroll-id-input" class="bpes-input" maxlength="20" pattern="[A-Za-z0-9\-]+" title="Letters, numbers and dashes only, up to 20 characters" placeholder="e.g. 109283740192" required>
                   </div>
                   <div class="col-12 col-md-8">
                     <label for="enroll-name-input" class="bpes-label">Full name</label>
-                    <input type="text" id="enroll-name-input" class="bpes-input" placeholder="Surname, First M." aria-describedby="enroll-name-help" required>
+                    <input type="text" id="enroll-name-input" class="bpes-input" maxlength="100" placeholder="Surname, First M." aria-describedby="enroll-name-help" required>
                     <div class="form-text" id="enroll-name-help">Surname, First M. (put a comma after multi-word surnames)</div>
                   </div>
                   <div class="col-12 col-md-4">
@@ -266,7 +266,7 @@
                   </div>
                   <div class="col-12 col-md-4">
                     <label for="enroll-rfid-input" class="bpes-label">RFID card</label>
-                    <input type="text" id="enroll-rfid-input" class="bpes-input" placeholder="Scan or type UID" required>
+                    <input type="text" id="enroll-rfid-input" class="bpes-input" maxlength="40" pattern="[A-Za-z0-9: \-]+" title="Letters, numbers, colons, spaces and dashes only, up to 40 characters" placeholder="Scan or type UID" required>
                   </div>
                   <div class="col-12">
                     <div class="d-flex align-items-center gap-2 mb-1">
@@ -276,11 +276,11 @@
                   </div>
                   <div class="col-12 col-md-4">
                     <label for="enroll-guardian-name" class="bpes-label">Guardian full name</label>
-                    <input type="text" id="enroll-guardian-name" class="bpes-input" placeholder="e.g. Maria dela Cruz" required>
+                    <input type="text" id="enroll-guardian-name" class="bpes-input" maxlength="100" placeholder="e.g. Maria dela Cruz" required>
                   </div>
                   <div class="col-12 col-md-4">
                     <label for="enroll-guardian-phone" class="bpes-label">Phone number</label>
-                    <input type="tel" id="enroll-guardian-phone" class="bpes-input" placeholder="0912 345 6789" required>
+                    <input type="tel" id="enroll-guardian-phone" class="bpes-input" maxlength="20" pattern="[0-9+\-\(\) ]+" title="Digits, +, dashes, brackets and spaces only, up to 20 characters" placeholder="0912 345 6789" required>
                   </div>
                   <div class="col-12 col-md-4">
                     <label for="enroll-guardian-relation" class="bpes-label">Relationship</label>
@@ -363,24 +363,24 @@
               <form id="teacher-registration-form" onsubmit="submitInlineTeacherForm(event)">
                 <div class="bpes-form-group">
                   <label for="tch-id-input" class="bpes-label">Teacher ID</label>
-                  <input type="text" id="tch-id-input" class="bpes-input" placeholder="e.g. 1234567890" required>
+                  <input type="text" id="tch-id-input" class="bpes-input" maxlength="20" pattern="[A-Za-z0-9]+" title="Letters and numbers only, up to 20 characters" placeholder="e.g. 1234567890" required>
                 </div>
 
                 <div class="bpes-form-group">
                   <label for="tch-name-input" class="bpes-label">Full name</label>
-                  <input type="text" id="tch-name-input" class="bpes-input" placeholder="e.g. Dela Cruz, Juan A." required>
+                  <input type="text" id="tch-name-input" class="bpes-input" maxlength="100" placeholder="e.g. Dela Cruz, Juan A." required>
                 </div>
 
 
                 <div class="bpes-form-group">
                   <label for="tch-email-input" class="bpes-label">Email address</label>
-                  <input type="email" id="tch-email-input" class="bpes-input" placeholder="name@deped.gov.ph" required>
+                  <input type="email" id="tch-email-input" class="bpes-input" maxlength="100" placeholder="name@deped.gov.ph" required>
                 </div>
 
                 <div class="bpes-form-group">
                   <label for="tch-rfid-input" class="bpes-label">RFID card</label>
                   <div class="d-flex gap-2">
-                    <input type="text" id="tch-rfid-input" class="bpes-input" placeholder="Scan or type UID" required>
+                    <input type="text" id="tch-rfid-input" class="bpes-input" maxlength="40" pattern="[A-Za-z0-9: \-]+" title="Letters, numbers, colons, spaces and dashes only, up to 40 characters" placeholder="Scan or type UID" required>
                     <button type="button" class="bpes-btn-outline px-3" onclick="startTapToEnrollInline('tch-rfid-input')" title="Scan card">
                       <i class="fas fa-id-card"></i>
                     </button>
@@ -520,7 +520,7 @@
                 </div>
                 <div class="bpes-form-group">
                   <label for="sub-late-input" class="bpes-label">Late after (minutes)</label>
-                  <input type="number" id="sub-late-input" class="bpes-input" min="0" value="15" required>
+                  <input type="number" id="sub-late-input" class="bpes-input" min="0" max="120" step="1" value="15" required>
                 </div>
                 <button type="submit" id="btn-submit-subject" class="bpes-btn-primary w-100 py-3 mt-2">
                   <span>Add subject</span>
@@ -951,7 +951,7 @@
         <div class="modal-body">
           <p class="small text-muted mb-2" id="student-pw-name"></p>
           <label for="student-pw-input" class="bpes-label">New password</label>
-          <input type="password" id="student-pw-input" class="bpes-input" minlength="4" autocomplete="new-password" required>
+          <input type="password" id="student-pw-input" class="bpes-input" minlength="4" maxlength="128" autocomplete="new-password" required>
           <div class="form-text">At least 4 characters.</div>
         </div>
         <div class="modal-footer">

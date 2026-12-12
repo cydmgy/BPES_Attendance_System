@@ -8,13 +8,15 @@ const supabase = require('../supabase');
 const auth = require('../middleware/auth');
 const { canOverrideLog } = require('../utils/access');
 const { logAudit } = require('../utils/audit');
+const { isUuid } = require('../utils/schedule');
+const { cleanStr } = require('../utils/validate');
 
 // PATCH /api/override/:log_id
 // Body: { new_status: "present" | "late" | "absent" | "excused" | "unknown", reason: "..." }
 router.patch('/:log_id', auth, async (req, res) => {
   try {
     const { log_id } = req.params;
-    const { new_status, reason } = req.body;
+    const { new_status } = req.body;
 
     if (req.user?.role !== 'admin' && !req.user?.instructor_id) {
       return res.status(403).json({ error: 'Only registered teachers or administrators can override attendance' });
@@ -25,9 +27,9 @@ router.patch('/:log_id', auth, async (req, res) => {
     if (!new_status || !validStatuses.includes(new_status)) {
       return res.status(400).json({ error: `new_status must be one of: ${validStatuses.join(', ')}` });
     }
-    if (!reason || reason.trim().length < 5) {
-      return res.status(400).json({ error: 'A reason of at least 5 characters is required' });
-    }
+    if (!isUuid(log_id)) return res.status(400).json({ error: 'Invalid log id' });
+    const reason = cleanStr(req.body.reason, { min: 5, max: 500 });
+    if (!reason) return res.status(400).json({ error: 'A reason of 5 to 500 characters is required' });
 
     // Fetch the original log to verify existence and get old_status
     const { data: originalLog, error: fetchError } = await supabase
@@ -62,7 +64,7 @@ router.patch('/:log_id', auth, async (req, res) => {
         changed_by: teacher ? teacher.id : null,
         old_status,
         new_status,
-        reason: reason.trim(),
+        reason,
       })
       .select()
       .single();
@@ -85,7 +87,7 @@ router.patch('/:log_id', auth, async (req, res) => {
       throw updateError;
     }
 
-    await logAudit(req, { action: 'override', entity: 'attendance', entityId: log_id, summary: `Changed ${originalLog.students?.full_name || "student"} attendance from ${old_status} to ${new_status}: ${reason.trim()}` });
+    await logAudit(req, { action: 'override', entity: 'attendance', entityId: log_id, summary: `Changed ${originalLog.students?.full_name || "student"} attendance from ${old_status} to ${new_status}: ${reason}` });
     return res.json({
       success: true,
       message: `Attendance changed from "${old_status}" to "${new_status}"`,
@@ -104,6 +106,7 @@ router.get('/:log_id', auth, async (req, res) => {
   try {
     // The trail names teachers and their emails: staff only
     if (req.user?.role === 'student') return res.status(403).json({ error: 'Permission denied' });
+    if (!isUuid(req.params.log_id)) return res.status(400).json({ error: 'Invalid log id' });
     const { data, error } = await supabase
       .from('attendance_overrides')
       .select(`

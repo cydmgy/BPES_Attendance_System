@@ -13,6 +13,7 @@ function parseNoClassDay(body, today) {
   if (!isRealDate(until)) return { error: 'until must be a real date as YYYY-MM-DD' };
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
   if (!reason) return { error: 'A reason is required' };
+  if (reason.length > 200) return { error: 'Reason must be 200 characters or fewer' };
   if (day < today) return { error: 'day cannot be in the past' };
   if (until < day) return { error: 'until cannot be before day' };
   const days = [];

@@ -124,6 +124,9 @@ async function fetchOne(id) {
 router.get('/', async (req, res) => {
   try {
     const { section_id, teacher_id, room_id, day, status = 'active' } = req.query;
+    if ([section_id, teacher_id, room_id].some(v => v && !isUuid(v)) || (day && !DAYS.includes(day)) || !['active', 'archived', 'all'].includes(status)) {
+      return fail(res, 400, 'Invalid filter');
+    }
     let q = supabase.from('schedules').select(SELECT).order('start_time');
     if (status !== 'all') q = q.eq('status', status);
     if (section_id) q = q.eq('section_id', section_id);

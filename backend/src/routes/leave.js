@@ -109,6 +109,11 @@ router.post('/', auth, async (req, res) => {
 router.get('/', auth, async (req, res) => {
   try {
     const { status, subject_id, student_id } = req.query;
+    // student_id may be a UUID or an LRN (resolveStudentId), so it only needs to be a short string
+    if ((status && !['pending', 'approved', 'rejected'].includes(status)) || (subject_id && !isUuid(subject_id))
+      || (student_id && (typeof student_id !== 'string' || student_id.length > 50))) {
+      return res.status(400).json({ error: 'Invalid filter' });
+    }
 
     // Students only ever see their own requests
     const isStudent = req.user?.role === 'student';

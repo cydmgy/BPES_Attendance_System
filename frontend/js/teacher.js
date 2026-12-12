@@ -450,6 +450,11 @@ async function submitAttendanceOverride(e) {
     return;
   }
 
+  if (!reason || reason.length < 5 || reason.length > 500) {
+    notify('teacher', 'Reason must be 5 to 500 characters', 'danger');
+    return;
+  }
+
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Saving...';
@@ -458,7 +463,7 @@ async function submitAttendanceOverride(e) {
   try {
     await axios.patch(`${API_BASE}/api/override/${logId}`, {
       new_status: newStatus,
-      reason: reason || 'Manual teacher adjustment'
+      reason
     });
 
     notify('teacher', `Attendance status updated to ${newStatus.toUpperCase()}!`, 'success');

@@ -11,8 +11,10 @@ router.get('/', auth, adminOnly, async (req, res) => {
     let q = supabase.from('audit_log').select('*').order('created_at', { ascending: false });
     if (req.query.before && Number.isNaN(Date.parse(req.query.before))) return res.status(400).json({ error: 'before must be a timestamp' });
     if (req.query.before) q = q.lt('created_at', String(req.query.before));
-    if (req.query.entity) q = q.eq('entity', String(req.query.entity));
-    if (req.query.actor_role) q = q.eq('actor_role', String(req.query.actor_role));
+    const { entity, actor_role } = req.query;
+    for (const v of [entity, actor_role]) if (v !== undefined && (typeof v !== 'string' || v.length > 50)) return res.status(400).json({ error: 'entity and actor_role must be text of at most 50 characters' });
+    if (entity) q = q.eq('entity', entity);
+    if (actor_role) q = q.eq('actor_role', actor_role);
     const { data, error } = await q.limit(limit);
     if (error) throw error;
     const rows = data || [];
