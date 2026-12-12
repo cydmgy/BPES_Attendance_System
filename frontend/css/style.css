@@ -110,9 +110,9 @@ a:hover {
   flex-shrink: 0;
   position: relative;
   background-color: var(--color-forest-green);
-  background-image: linear-gradient(rgba(20, 83, 45, 0.72), rgba(14, 74, 41, 0.82)), url('../assets/images/campus.png');
+  background-image: linear-gradient(rgba(0, 0, 0, 0.1) 50%, rgba(0, 0, 0, 0.7)), url('../assets/images/bagong pook elem school.jpg');
   background-size: cover;
-  background-position: center;
+  background-position: 25% center;
   padding: 48px;
   display: flex;
   flex-direction: column;
@@ -120,31 +120,12 @@ a:hover {
   color: #FFFFFF;
 }
 
-.figma-campus-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.figma-brand-logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.15);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #FFFFFF;
-  font-size: 20px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-}
-
-.figma-brand-text {
-  font-family: var(--font-brand);
-  font-size: 24px;
-  color: #FFFFFF;
-  letter-spacing: 0.5px;
-  font-weight: 400;
+.figma-campus-logo {
+  width: 45%;
+  max-width: 320px;
+  margin: auto;
+  position: relative;
+  top: 40px;
 }
 
 .figma-campus-copy h2 {

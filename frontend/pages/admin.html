@@ -962,6 +962,46 @@
     </div>
   </div>
 
+  <div class="modal fade" id="teacher-pw-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" onsubmit="confirmTeacherPassword(event)" autocomplete="off">
+        <div class="modal-header">
+          <h5 class="modal-title">Change password</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small text-muted mb-2" id="teacher-pw-name"></p>
+          <label for="teacher-pw-input" class="bpes-label">New password</label>
+          <input type="password" id="teacher-pw-input" class="bpes-input" minlength="6" maxlength="128" autocomplete="new-password" aria-describedby="teacher-pw-name teacher-pw-help" required>
+          <div class="form-text" id="teacher-pw-help">At least 6 characters. Their current password stops working.</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="bpes-btn-outline px-3" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="bpes-btn-primary px-3" id="teacher-pw-confirm-btn">Change password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="section-rename-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" onsubmit="confirmSectionRename(event)" autocomplete="off">
+        <div class="modal-header">
+          <h5 class="modal-title">Rename section</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <label for="section-rename-input" class="bpes-label">Section name</label>
+          <input type="text" id="section-rename-input" class="bpes-input" maxlength="50" required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="bpes-btn-outline px-3" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="bpes-btn-primary px-3" id="section-rename-btn">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="modal fade" id="suspend-modal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" onsubmit="confirmSuspendToday(event)">

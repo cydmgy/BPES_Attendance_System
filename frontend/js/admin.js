@@ -711,19 +711,39 @@ function assignTeacherCard(id) {
   });
 }
 
-async function changeTeacherPassword(id) {
+let pwTeacherId = null;
+function changeTeacherPassword(id) {
   const t = teachers.find(x => x.id === id);
   if (!t) return;
-  const pw = prompt(`New password for ${t.full_name} (at least 6 characters). Their current one stops working.`);
-  if (pw === null) return;
-  if (pw.trim().length < 6) { notify('admin', 'Password must be at least 6 characters', 'danger'); return; }
-  if (pw.length > 128) { notify('admin', 'Password must be 128 characters or fewer', 'danger'); return; }
+  pwTeacherId = id;
+  const modal = byId('teacher-pw-modal');
+  const input = byId('teacher-pw-input');
+  byId('teacher-pw-name').textContent = `Teacher: ${t.full_name}`;
+  input.value = '';
+  modal.addEventListener('shown.bs.modal', () => input.focus(), { once: true });
+  modal.addEventListener('hidden.bs.modal', () => { input.value = ''; }, { once: true });
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+async function confirmTeacherPassword(e) {
+  e.preventDefault();
+  const id = pwTeacherId;
+  const t = teachers.find(x => x.id === id);
+  const modal = bootstrap.Modal.getOrCreateInstance(byId('teacher-pw-modal'));
+  if (!t) return modal.hide();
+  const pw = byId('teacher-pw-input').value;
+  if (pw.trim().length < 6) return notify('admin', 'Password must be at least 6 characters', 'danger');
+  if (pw.length > 128) return notify('admin', 'Password must be 128 characters or fewer', 'danger');
+  const btn = byId('teacher-pw-confirm-btn');
+  btn.disabled = true;
   try {
     await axios.put(`${API_BASE}/api/teachers/${id}`, { password: pw.trim() });
     notify('admin', `Password changed for "${escapeHtml(t.full_name)}"`, 'success');
   } catch (err) {
     notify('admin', err.response?.data?.error || 'Could not change password', 'danger');
   }
+  modal.hide(); // on failure too: the error shows on the page, behind the modal
+  btn.disabled = false;
 }
 
 async function handleAdminDeleteTeacher(id) {
@@ -945,17 +965,37 @@ async function changeSectionRoom(id, roomId) {
   await loadAdminSections(); // also resets the dropdown if the change was refused
 }
 
-async function renameSection(id) {
+let renameSectionId = null;
+function renameSection(id) {
   const sec = sections.find(s => s.id === id);
-  const name = sec && prompt('New section name', sec.section_name);
-  if (!name || !name.trim() || name.trim() === sec.section_name) return;
+  if (!sec) return;
+  renameSectionId = id;
+  const modal = byId('section-rename-modal');
+  const input = byId('section-rename-input');
+  input.value = sec.section_name;
+  modal.addEventListener('shown.bs.modal', () => input.select(), { once: true });
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+async function confirmSectionRename(e) {
+  e.preventDefault();
+  const id = renameSectionId;
+  const sec = sections.find(s => s.id === id);
+  const name = byId('section-rename-input').value.trim();
+  if (!name) return;
+  const modal = bootstrap.Modal.getOrCreateInstance(byId('section-rename-modal'));
+  if (!sec || name === sec.section_name) return modal.hide();
+  const btn = byId('section-rename-btn');
+  btn.disabled = true;
   try {
-    await axios.put(`${API_BASE}/api/sections/${id}`, { section_name: name.trim() });
+    await axios.put(`${API_BASE}/api/sections/${id}`, { section_name: name });
     await loadAdminStudents();
   } catch (err) {
     notify('admin', errMsg(err, 'Could not rename section'), 'danger');
   }
+  modal.hide(); // on failure too: the error shows on the page, behind the modal
   await loadAdminSections();
+  btn.disabled = false;
 }
 
 async function deleteSection(id) {
