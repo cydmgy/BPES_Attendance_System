@@ -63,7 +63,7 @@ function rosterRows(periods) {
 }
 
 const periodLabel = p => `${shortTime(p.start_time)}–${shortTime(p.end_time)} ${p.subject?.name || ''}`.trim();
-const timeOf = ts => (ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
+const timeOf = ts => (ts ? clock12(ts) : '—');
 const csvCell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 // ── Teacher Tabs ──────────────────────────────────────────────
@@ -158,29 +158,11 @@ async function loadTeacherWeek() {
   } catch (err) {
     console.error('Teacher timetable error:', err);
     teacherWeekData = { schedules: [], substitutions: [] };
-    ['tch-week-list', 'tch-classes-list'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = '<div class="small text-danger">Could not load your timetable. Try again.</div>'; });
+    ['tch-week-grid', 'tch-classes-list'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = '<div class="small text-danger">Could not load your timetable. Try again.</div>'; });
     return;
   }
   renderTeacherWeek(teacherWeekData);
   renderTeacherClasses(teacherWeekData);
-}
-
-function renderTeacherWeek({ schedules = [], substitutions = [] }) {
-  const box = document.getElementById('tch-week-list');
-  if (!box) return;
-  const byDay = {};
-  schedules.forEach(s => (byDay[s.day_of_week] ||= []).push(s));
-  const days = Object.keys(byDay);
-  const lines = days.map(d => `
-    <div class="mb-2">
-      <div class="fw-bold small text-dark">${escapeHtml(d)}</div>
-      ${byDay[d].map(s => `<div class="small text-muted">${shortTime(s.start_time)}–${shortTime(s.end_time)} · ${escapeHtml(s.subjects?.name || '—')} · ${escapeHtml(s.sections?.section_name || '')} · ${escapeHtml(s.rooms?.name || '—')}</div>`).join('')}
-    </div>`);
-  const subs = substitutions.map(x => `
-    <div class="small text-warning-emphasis">Substituting ${escapeHtml(x.override_date)}: ${shortTime(x.schedule.start_time)}–${shortTime(x.schedule.end_time)} · ${escapeHtml(x.schedule.subjects?.name || '—')} · ${escapeHtml(x.schedule.sections?.section_name || '')}</div>`);
-  box.innerHTML = days.length || subs.length
-    ? lines.join('') + subs.join('')
-    : '<div class="small text-muted">No timetable assigned to you yet.</div>';
 }
 
 // ── My Classes: Grade > Section > Subjects (TeacherSchedule.groupTeacherClasses) ──
@@ -267,48 +249,36 @@ async function openTeacherStudents(btn) {
   }
 }
 
-// ── Schedule grid: days across, hours down (window.TeacherSchedule, js/teacher-schedule.js) ──
+// ── Schedule tab: weekly timetable (window.TeacherSchedule, js/teacher-schedule.js), same layout as the student portal ──
 
-function renderTeacherScheduleGrid() {
-  const box = document.getElementById('tch-schedule-grid');
+function renderTeacherWeek({ schedules = [], substitutions = [] }) {
+  const box = document.getElementById('tch-week-grid');
   if (!box) return;
-  const cal = TeacherSchedule.buildWeekCalendar(teacherWeekData.schedules, currentTeacherUser?.id);
+  setText('tch-week-pill', `${schedules.length} period${schedules.length === 1 ? '' : 's'}`);
+  const cal = TeacherSchedule.buildWeekCalendar(schedules, currentTeacherUser?.id);
+  const subs = substitutions.length ? `<div class="p-3 border-top">
+    <div class="fw-bold small text-dark">Upcoming substitutions</div>
+    ${substitutions.map(x => `<div class="small text-warning-emphasis">${escapeHtml(x.override_date)}: ${shortTime(x.schedule.start_time)}&ndash;${shortTime(x.schedule.end_time)} &middot; ${escapeHtml(x.schedule.subjects?.name || '—')} &middot; ${escapeHtml(x.schedule.sections?.section_name || '')}</div>`).join('')}
+  </div>` : '';
   if (!cal.hours.length) {
-    box.innerHTML = '<div class="text-center text-muted py-4">No classes assigned yet.</div>';
+    box.innerHTML = '<div class="text-center py-4 text-muted">No classes assigned yet.</div>' + subs;
     return;
   }
-  box.innerHTML = weekCalendarHtml(cal, null,
-    e => `
-      <strong>${escapeHtml(e.subject)}</strong>
-      <div>${escapeHtml(e.section)} &middot; ${escapeHtml(e.room)}</div>
-      <div>${shortTime(e.start_time)}&ndash;${shortTime(e.end_time)}${e.role === 'co' ? ' &middot; co-teacher' : ''}</div>`,
-    e => (e.role === 'co' ? 'bg-warning-subtle' : 'bg-success-subtle'));
-}
-
-// The modal lives on <body> (created once), so leaving and re-entering the portal never duplicates it.
-function openTeacherScheduleModal() {
-  let el = document.getElementById('tch-schedule-modal');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'tch-schedule-modal';
-    el.className = 'modal fade';
-    el.tabIndex = -1;
-    el.setAttribute('aria-labelledby', 'tch-schedule-title');
-    el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = `
-      <div class="modal-dialog modal-xl modal-dialog-scrollable">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id="tch-schedule-title"><i class="fas fa-table me-2"></i>My weekly schedule</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body" id="tch-schedule-grid"></div>
-        </div>
+  const todayName = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', weekday: 'long' }).format(new Date());
+  const inner = e => `
+    <strong>${escapeHtml(e.subject)}</strong>
+    <div>${escapeHtml(e.section)} &middot; ${escapeHtml(e.room)}</div>
+    <div>${shortTime(e.start_time)}&ndash;${shortTime(e.end_time)}${e.role === 'co' ? ' &middot; co-teacher' : ''}</div>`;
+  const tone = e => (e.role === 'co' ? 'bg-warning-subtle' : 'bg-success-subtle');
+  const stacked = cal.days.map(d => {
+    if (!cal.blocks[d].length) return '';
+    return `
+      <div class="border rounded-3 p-2 mb-2 ${d === todayName ? 'border-success' : ''}">
+        <div class="fw-bold mb-1 ${d === todayName ? 'text-success' : 'text-dark'}">${escapeHtml(d)}${d === todayName ? ' <span class="small fw-normal">(today)</span>' : ''}</div>
+        ${cal.blocks[d].map(e => `<div class="rounded-3 p-2 mb-1 ${tone(e)}" style="font-size: 12px; color: var(--color-text-main);">${inner(e)}</div>`).join('')}
       </div>`;
-    document.body.appendChild(el);
-  }
-  renderTeacherScheduleGrid();
-  bootstrap.Modal.getOrCreateInstance(el).show();
+  }).join('');
+  box.innerHTML = `<div class="d-none d-md-block">${weekCalendarHtml(cal, todayName, inner, tone)}</div><div class="d-md-none">${stacked}</div>${subs}`;
 }
 
 function renderTeacherRecent(rows) {
@@ -532,7 +502,7 @@ async function exportAttendanceCsv() {
   let csv = 'No.,LRN,Student Full Name,Section,Subject,Room,Status,Time\n';
   rows.forEach((r, index) => {
     csv += [index + 1, r.student.student_id, r.student.full_name, r.period.section, r.period.subject?.name,
-      r.period.room, r.badge, r.time ? new Date(r.time).toLocaleTimeString() : ''].map(csvCell).join(',') + '\n';
+      r.period.room, r.badge, r.time ? clock12(r.time, true) : ''].map(csvCell).join(',') + '\n';
   });
 
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

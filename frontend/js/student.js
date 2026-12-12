@@ -230,9 +230,9 @@ function renderStudentRecent() {
     ? '<tr><td colspan="4" class="text-center py-4 text-muted">No attendance events recorded yet.</td></tr>'
     : recent.map(l => `
       <tr>
-        <td><strong>${new Date(l.timestamp).toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' })}</strong></td>
+        <td><strong>${new Date(l.timestamp).toLocaleDateString('en-US', { timeZone: 'Asia/Manila', day: '2-digit', month: 'short', year: 'numeric' })}</strong></td>
         <td>${escapeHtml(l.rooms?.name || '—')}</td>
-        <td>${new Date(l.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+        <td>${clock12(l.timestamp)}</td>
         <td>${statusBadge(l.status)}</td>
       </tr>`).join('');
 }
@@ -251,7 +251,7 @@ function renderStudentHistory() {
     ? '<tr><td colspan="5" class="text-center py-4 text-muted">No attendance history found.</td></tr>'
     : rows.map(l => `
       <tr>
-        <td><strong>${new Date(l.timestamp).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong></td>
+        <td><strong>${new Date(l.timestamp).toLocaleString('en-US', { timeZone: 'Asia/Manila', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</strong></td>
         <td>${escapeHtml(l.class_sessions?.schedules?.subjects?.name || '—')}</td>
         <td>${escapeHtml(l.rooms?.name || '—')}</td>
         <td>${statusBadge(l.status)}</td>

@@ -1647,6 +1647,17 @@ a:hover {
 .bpes-cal-block.is-short > :nth-child(3) { order: 2; white-space: nowrap; }
 .bpes-cal-block.is-short > :nth-child(2) { order: 3; flex-basis: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Teacher Schedule tab: the page does not scroll, only the timetable inside its card does (day heads and time column stay put).
+   :has() matches only while this tab is shown, so the other tabs keep scrolling as before. 72px = the top bar. */
+.bpes-main-content:has(#tch-tab-schedule:not(.d-none)) { display: flex; flex-direction: column; height: calc(100vh - 72px); height: calc(100dvh - 72px); max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); min-height: 480px; }
+#tch-tab-schedule:not(.d-none) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#tch-week-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#tch-week-grid { flex: 1; min-height: 0; overflow: auto; }
+#tch-week-grid .bpes-cal-scroll { overflow: visible; } /* #tch-week-grid is the scroller, so sticky sticks to it */
+#tch-week-grid .bpes-cal-head { position: sticky; top: 0; z-index: 2; }
+#tch-week-grid .bpes-cal-head:first-child { left: 0; z-index: 3; }
+#tch-week-grid .bpes-cal-gutter { position: sticky; left: 0; z-index: 1; background: var(--color-bg-card); }
+
 /* Admin schedules: on xl the timetable card matches the Add form card's height and scrolls inside it */
 .sch-table-card .table-scroll { border: 0; }
 @media (min-width: 1200px) {

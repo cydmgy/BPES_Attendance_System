@@ -786,8 +786,8 @@ async function loadAdminLogs(isSilent = false) {
       const room = l.rooms?.name || '—';
       const subject = l.class_sessions?.schedules?.subjects?.name || '—';
       const teacher = l.class_sessions?.teacher?.full_name || '—';
-      const time = new Date(l.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      const date = new Date(l.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+      const time = clock12(l.timestamp, true);
+      const date = new Date(l.timestamp).toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
       const badge = statusBadge(l.status);
       const initials = name.charAt(0).toUpperCase();
 

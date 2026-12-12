@@ -9,7 +9,7 @@ function defaultStudentPassword(fullName, studentId) {
   return surname + id.slice(-4);
 }
 
-// Teacher IDs can look like "T-2025-014": keep letters and digits only, so the last 4 are "5014".
+// Teacher IDs are plain numbers like "2025014": keep letters and digits only, so the last 4 are "5014".
 const defaultTeacherPassword = (fullName, employeeId) =>
   defaultStudentPassword(fullName, String(employeeId || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
 

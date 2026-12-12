@@ -728,8 +728,11 @@ async function showNoClassBanner(containerId) {
   } catch (err) { /* banner is optional */ }
 }
 
-// 'HH:MM:SS' -> 'HH:MM'
-const shortTime = t => String(t || '').slice(0, 5);
+// 'HH:MM:SS' -> '9:00 AM' (display only; ScheduleSlots comes from schedule-slots.js)
+const shortTime = t => (t ? ScheduleSlots.to12h(t) : '');
+
+// timestamp -> '2:49 PM' (or '2:49:05 PM' with seconds), Manila time, never the browser's 24-hour setting
+const clock12 = (ts, seconds) => new Date(ts).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', ...(seconds && { second: '2-digit' }), hour12: true });
 
 // Set an element's text if it exists
 const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };

@@ -14,6 +14,7 @@ const { localDateStr } = require('../utils/time');
 const { addDays } = require('../utils/report');
 const { DAYS, isUuid, normTime, dayNameOf, overlaps, scheduleDbError } = require('../utils/schedule');
 const { logAudit } = require('../utils/audit');
+const { to12h } = require('../../../frontend/js/schedule-slots'); // shared 12-hour formatter for audit text
 const { isArchivedRow } = require('../utils/archive');
 
 const SELECT = `id, subject_id, section_id, room_id, teacher_id, day_of_week, start_time, end_time, status,
@@ -195,7 +196,7 @@ router.post('/', async (req, res) => {
       if (mapped) return res.status(mapped.status).json(mapped.body);
       throw error;
     }
-    await logAudit(req, { action: 'create', entity: 'schedule', entityId: data.id, summary: `Created schedule ${day_of_week} ${start}-${end}` });
+    await logAudit(req, { action: 'create', entity: 'schedule', entityId: data.id, summary: `Created schedule ${day_of_week} ${to12h(start)}-${to12h(end)}` });
     return res.status(201).json({ schedule: await fetchOne(data.id) });
   } catch (err) {
     console.error('[POST /schedules]', err);
@@ -286,7 +287,7 @@ router.post('/:id/co-teachers', async (req, res) => {
     if (error?.code === '23505') return fail(res, 409, 'Already a co-teacher on this schedule');
     if (error?.code === '23503') return fail(res, 400, 'Teacher does not exist');
     if (error) throw error;
-    await logAudit(req, { action: 'create', entity: 'schedule', entityId: sched.id, summary: `Added co-teacher ${teacher_id} to schedule ${sched.day_of_week} ${sched.start_time}-${sched.end_time}` });
+    await logAudit(req, { action: 'create', entity: 'schedule', entityId: sched.id, summary: `Added co-teacher ${teacher_id} to schedule ${sched.day_of_week} ${to12h(sched.start_time)}-${to12h(sched.end_time)}` });
     return res.status(201).json({ schedule: await fetchOne(sched.id) });
   } catch (err) {
     console.error('[POST /schedules/:id/co-teachers]', err);
@@ -345,7 +346,7 @@ router.post('/:id/overrides', async (req, res) => {
     if (error?.code === '23505') return fail(res, 409, 'This schedule already has a substitute on that date');
     if (error?.code === '23503') return fail(res, 400, 'Teacher does not exist');
     if (error) throw error;
-    await logAudit(req, { action: 'create', entity: 'schedule_override', entityId: sched.id, summary: `Set substitute ${sub_teacher_id} for schedule ${sched.day_of_week} ${sched.start_time}-${sched.end_time} on ${override_date}` });
+    await logAudit(req, { action: 'create', entity: 'schedule_override', entityId: sched.id, summary: `Set substitute ${sub_teacher_id} for schedule ${sched.day_of_week} ${to12h(sched.start_time)}-${to12h(sched.end_time)} on ${override_date}` });
     return res.status(201).json({ schedule: await fetchOne(sched.id) });
   } catch (err) {
     console.error('[POST /schedules/:id/overrides]', err);
