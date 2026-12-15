@@ -4,9 +4,13 @@ const crypto = require('crypto');
 const { promisify } = require('util');
 const supabase = require('../supabase');
 const auth = require('../middleware/auth');
-const { generateToken } = require('../utils/token');
+const { generateToken, verifyToken } = require('../utils/token');
+const { deriveKey } = require('../utils/seal');
 
 const pbkdf2 = promisify(crypto.pbkdf2); // async: a class logging in together must not stall card taps
+
+// Session key for sealed responses: same value for the whole login (refresh keeps auth_time). Never log it.
+const encKey = token => deriveKey(verifyToken(token).payload).toString('base64');
 
 // ── Timing-Safe String Comparison ────────────────────────────────
 function safeCompare(a, b) {
@@ -101,6 +105,7 @@ router.post('/student', async (req, res) => {
     return res.json({
       success: true,
       token,
+      enc_key: encKey(token),
       must_change_password: !!student.must_change_password,
       user: {
         id: student.id,
@@ -170,6 +175,7 @@ router.post('/teacher', async (req, res) => {
     return res.json({
       success: true,
       token,
+      enc_key: encKey(token),
       user: {
         id: teacher.id,
         name: teacher.full_name,
@@ -229,6 +235,7 @@ router.post('/admin', async (req, res) => {
     return res.json({
       success: true,
       token,
+      enc_key: encKey(token),
       user: {
         username: 'admin',
         role: 'admin'

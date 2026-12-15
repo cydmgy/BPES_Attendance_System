@@ -11,6 +11,7 @@ const router = express.Router();
 const supabase = require('../supabase');
 const auth = require('../middleware/auth');
 const { withSectionName } = require('../utils/section');
+const { maskLrnFor } = require('../utils/mask');
 const { canReviewLeave, teacherSectionIds } = require('../utils/access');
 const { logAudit } = require('../utils/audit');
 const { isArchivedRow } = require('../utils/archive');
@@ -98,7 +99,8 @@ router.post('/', auth, async (req, res) => {
 
     if (error) throw error;
 
-    return res.status(201).json({ leave_request: data });
+    const students = data.students && { ...data.students, student_id: maskLrnFor(req, data.students.student_id) };
+    return res.status(201).json({ leave_request: { ...data, students } });
   } catch (err) {
     console.error('[POST /leave]', err);
     return res.status(500).json({ error: 'Failed to file leave request' });
@@ -162,7 +164,7 @@ router.get('/', auth, async (req, res) => {
       const files = r.leave_attachments || [];
       return {
         ...r,
-        students: r.students && withSectionName(r.students),
+        students: r.students && { ...withSectionName(r.students), student_id: maskLrnFor(req, r.students.student_id) },
         leave_attachments: files.sort((a, b) => a.slot - b.slot),
       };
     });

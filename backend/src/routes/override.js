@@ -111,7 +111,7 @@ router.get('/:log_id', auth, async (req, res) => {
       .from('attendance_overrides')
       .select(`
         id, old_status, new_status, reason, created_at,
-        changed_by:instructors(full_name, email)
+        changed_by:instructors(full_name)
       `)
       .eq('attendance_log_id', req.params.log_id)
       .order('created_at', { ascending: false });

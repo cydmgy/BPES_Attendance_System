@@ -10,6 +10,7 @@ const auth = require('../middleware/auth');
 const { localNow } = require('../utils/time');
 const { countStatuses, studentBadge } = require('../utils/report');
 const { isUuid, dayNameOf } = require('../utils/schedule');
+const { maskLrnFor } = require('../utils/mask');
 
 const PERIOD = `id, section_id, teacher_id, start_time, end_time,
   subjects(name, code), sections(section_name), rooms(name), teacher:instructors!teacher_id(id, full_name)`;
@@ -102,7 +103,7 @@ async function periodsFor(req, res, date) {
       const members = (rosterBySection.get(p.section_id) || []).filter(st => !st.archived_at || logBy.has(`${s?.id}:${st.id}`));
       const roster = members.map(st => {
         const log = s && logBy.get(`${s.id}:${st.id}`);
-        return { ...st, log_id: log?.id || null, log_status: log?.status || null, log_time: log?.timestamp || null, badge: studentBadge(s, log?.status) };
+        return { ...st, student_id: maskLrnFor(req, st.student_id), log_id: log?.id || null, log_status: log?.status || null, log_time: log?.timestamp || null, badge: studentBadge(s, log?.status) };
       });
       return { ...base, counts: countStatuses(roster.map(r => ({ status: r.log_status }))), roster };
     });

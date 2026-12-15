@@ -395,6 +395,7 @@ async function handleUnifiedLogin(e) {
         const res = await axios.post(`${API_BASE}/api/auth/admin`, { username, password });
         if (res.data.success) {
           sessionStorage.setItem('auth_role', 'admin');
+          sessionStorage.setItem('enc_key', res.data.enc_key || '');
           sessionStorage.setItem('auth_token', res.data.token);
           sessionStorage.setItem('auth_user', JSON.stringify(res.data.user || { role: 'admin' }));
           axios.defaults.headers.common['Authorization'] = `Bearer ${res.data.token}`;
@@ -419,6 +420,7 @@ async function handleUnifiedLogin(e) {
         const res = await axios.post(`${API_BASE}/api/auth/teacher`, { email: username, password });
         if (res.data.success) {
           sessionStorage.setItem('auth_role', 'teacher');
+          sessionStorage.setItem('enc_key', res.data.enc_key || '');
           sessionStorage.setItem('auth_token', res.data.token);
           sessionStorage.setItem('auth_user', JSON.stringify(res.data.user));
           currentTeacherUser = { ...currentTeacherUser, ...res.data.user };
@@ -452,6 +454,7 @@ async function handleUnifiedLogin(e) {
 
     if (studentResponse && studentResponse.data && studentResponse.data.success) {
       sessionStorage.setItem('auth_role', 'student');
+      sessionStorage.setItem('enc_key', studentResponse.data.enc_key || '');
       sessionStorage.setItem('auth_token', studentResponse.data.token);
       sessionStorage.setItem('auth_user', JSON.stringify(studentResponse.data.user));
       studentUser = { ...studentUser, ...studentResponse.data.user };
@@ -506,6 +509,7 @@ function logout(next = 'welcome') {
   sessionStorage.removeItem('auth_role');
   sessionStorage.removeItem('auth_token');
   sessionStorage.removeItem('auth_user');
+  sessionStorage.removeItem('enc_key');
   delete axios.defaults.headers.common['Authorization'];
   BpesProfile.clear();
   toggleMobileDrawer(false);
@@ -513,7 +517,19 @@ function logout(next = 'welcome') {
 }
 
 // An expired token answers 401 on any call. logout() clears the token, so only the first failing request gets here.
-axios.interceptors.response.use(r => r, error => {
+// A sealed response (enc:1) is opened here; no key or a failed decrypt signs out, never passes data on.
+axios.interceptors.response.use(async res => {
+  if (!BpesSeal.isSealed(res.data)) return res;
+  try {
+    const key = sessionStorage.getItem('enc_key');
+    if (!key) throw new Error('no enc_key');
+    res.data = await BpesSeal.open(key, res.data);
+    return res;
+  } catch (e) {
+    if (getAuthToken()) logout('login').then(() => notify('login', 'Your session needs a fresh sign-in. Please log in again.', 'warning'));
+    throw e;
+  }
+}, error => {
   if (error.response?.status === 401 && getAuthToken() && !String(error.config?.url || '').includes('/api/auth/')) {
     logout('login').then(() => notify('login', 'Your session expired, please sign in again', 'warning'));
   }

@@ -414,6 +414,42 @@ const activeOnly = list => list.filter(r => !r.archived_at);
 const archivedAttr = r => r.archived_at ? ' class="text-muted" style="opacity:.65"' : '';
 const archivedBadge = r => r.archived_at ? ' <span class="badge bg-secondary ms-1">Archived</span>' : '';
 // path, label and reload are fixed words from the renderers; only the id is record data.
+// Masked card/phone cells: Show fetches the audited reveal route and swaps the text in the row.
+const showLink = (kind, id) => `<button class="btn btn-link btn-sm p-0 ms-1 reveal-link" onclick="revealField('${kind}', '${id}', this.closest('tr'), this)">Show</button>`;
+
+const debounce = (fn, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
+
+// Server search over the masked fields. The hits (a Set of ids) only filter the loaded rows;
+// they never replace students, teachers, studentRows or teacherRows.
+const makeAdminSearch = (path, inputId, apply) => debounce(async () => {
+  const q = (document.getElementById(inputId)?.value || '').trim();
+  if (!q) return;
+  try {
+    const res = await axios.get(`${API_BASE}/api/${path}`, { params: { search: q, include_archived: 1 } });
+    if ((document.getElementById(inputId)?.value || '').trim() !== q) return; // typed on: a newer search owns the table
+    apply(q, new Set((res.data[path] || []).map(r => r.id)));
+  } catch (err) {
+    notify('admin', `Search failed: ${escapeHtml(err.response?.data?.error || err.message)}`, 'danger');
+  }
+}, 300);
+
+async function revealField(kind, id, el, btn) {
+  if (btn.disabled) return; // single-flight: a double-click must not audit twice
+  btn.disabled = true;
+  try {
+    const { data } = await axios.get(`${API_BASE}/api/${kind}s/${id}/reveal`);
+    el.querySelectorAll('[data-reveal]').forEach(n => {
+      const k = n.dataset.reveal;
+      const v = { rfid: data.rfid_uid, lrn: data.student_id, email: data.email, employee_id: data.employee_id }[k] ?? (data.guardians || []).find(g => g.id === k)?.phone_number;
+      if (v) n.textContent = v;
+    });
+    el.querySelectorAll('.reveal-link').forEach(a => a.remove());
+  } catch (err) {
+    btn.disabled = false;
+    notify('admin', `Could not reveal: ${escapeHtml(err.response?.data?.error || err.message)}`, 'danger');
+  }
+}
+
 const restoreButton = (path, id, label, reload) => `<button class="bpes-btn-outline bpes-btn-sm" onclick="restoreRecord('${path}', '${id}', '${label}', ${reload})"><i class="fas fa-rotate-left me-1"></i> Restore</button>`;
 
 async function restoreRecord(path, id, label, reload) {
@@ -441,7 +477,8 @@ async function loadAdminStudents() {
     if (countPill) countPill.textContent = `${students.length} students`;
 
     fillStudentSectionFilter();
-    filterAdminStudents();
+    filterAdminStudents(); // renders at once from the previous hits: ids are UUIDs, so removed rows drop out
+    searchAdminStudents(); // then refresh the hits so a newly added match appears (no-op for an empty box)
     populateAdminSectionFilter();
   } catch (err) {
     console.error('Error loading students:', err);
@@ -475,8 +512,9 @@ function renderStudentsTable(list) {
   tbody.innerHTML = list.map(s => {
     const initials = s.full_name ? s.full_name.charAt(0).toUpperCase() : 'S';
     const guardian = (s.guardians && s.guardians.length > 0) ? s.guardians[0] : null;
-    const guardianHtml = guardian ? `<div class="bpes-cell-sub mt-1"><i class="fas fa-user-shield text-success me-1"></i>${escapeHtml(guardian.full_name)} (${escapeHtml(guardian.relationship || 'Guardian')}: ${escapeHtml(guardian.phone_number || '')})</div>` : '';
-    const rfidTag = (s.rfid_uid && s.rfid_uid !== '-') ? `<span>${escapeHtml(s.rfid_uid)}</span>` : `<span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i>Pending RFID</span>`;
+    const guardianHtml = guardian ? `<div class="bpes-cell-sub mt-1"><i class="fas fa-user-shield text-success me-1"></i>${escapeHtml(guardian.full_name)} (${escapeHtml(guardian.relationship || 'Guardian')}: <span data-reveal="${escapeHtml(guardian.id)}">${escapeHtml(guardian.phone_number || '')}</span>${guardian.phone_number ? showLink('student', s.id) : ''})</div>` : '';
+    const hasShow = (guardian && guardian.phone_number) || (s.rfid_uid && s.rfid_uid !== '-');
+    const rfidTag = (s.rfid_uid && s.rfid_uid !== '-') ? `<span data-reveal="rfid">${escapeHtml(s.rfid_uid)}</span>${showLink('student', s.id)}` : `<span class="badge bg-warning text-dark"><i class="fas fa-clock me-1"></i>Pending RFID</span>`;
 
     return `
       <tr${archivedAttr(s)}>
@@ -487,7 +525,7 @@ function renderStudentsTable(list) {
             </div>
             <div>
               <div class="fw-bold">${escapeHtml(s.full_name)}${archivedBadge(s)}</div>
-              <div class="bpes-cell-sub">${escapeHtml(s.student_id)}</div>
+              <div class="bpes-cell-sub"><span data-reveal="lrn">${escapeHtml(s.student_id)}</span>${hasShow ? '' : showLink('student', s.id)}</div>
               ${guardianHtml}
             </div>
           </div>
@@ -519,18 +557,19 @@ function fillStudentSectionFilter() {
   el.value = prev;
 }
 
+let studentHits = null; // { q, ids } from the last server search
+const searchAdminStudents = makeAdminSearch('students', 'adm-student-search', (q, ids) => { studentHits = { q, ids }; filterAdminStudents(); });
+
+// Text goes to the server (names, LRN and card are masked in the rows); the section filter stays local.
 function filterAdminStudents() {
-  const query = (document.getElementById('adm-student-search')?.value || '').toLowerCase();
+  const text = (document.getElementById('adm-student-search')?.value || '').trim();
   const sectionId = document.getElementById('adm-student-section-filter')?.value || '';
-  const filtered = studentRows.filter(s =>
+  if (text && studentHits?.q !== text) return searchAdminStudents(); // table stays until the answer arrives
+  const query = text.toLowerCase();
+  renderStudentsTable(studentRows.filter(s =>
     (!sectionId || s.section_id === sectionId) &&
-    (!query ||
-      (s.full_name && s.full_name.toLowerCase().includes(query)) ||
-      (s.student_id && s.student_id.toLowerCase().includes(query)) ||
-      (s.section && s.section.toLowerCase().includes(query)) ||
-      (s.rfid_uid && s.rfid_uid.toLowerCase().includes(query)))
-  );
-  renderStudentsTable(filtered);
+    (!text || studentHits.ids.has(s.id) || (s.section && s.section.toLowerCase().includes(query)))
+  ));
 }
 
 // The admin types the new password; it is never written back into the page.
@@ -594,7 +633,8 @@ async function loadAdminTeachers() {
     const countPill = document.getElementById('teachers-count-pill');
     if (countPill) countPill.textContent = `${teachers.length} teachers`;
 
-    filterAdminTeachers();
+    filterAdminTeachers(); // renders at once from the previous hits (see loadAdminStudents)
+    searchAdminTeachers();
   } catch (err) {
     console.error('Error loading teachers', err);
     tbody.innerHTML = `<tr><td colspan="4" class="text-center py-4 text-danger">Failed to load teachers</td></tr>`;
@@ -611,7 +651,7 @@ function renderTeachersTable(list) {
   }
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="text-center py-4 text-muted">No teachers registered yet.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="text-center py-4 text-muted">${teacherRows.length ? 'No teachers match.' : 'No teachers registered yet.'}</td></tr>`;
     return;
   }
 
@@ -626,13 +666,13 @@ function renderTeachersTable(list) {
             </div>
             <div>
               <div class="fw-bold">${escapeHtml(t.full_name)}${t.archived_at ? ' <span class="badge bg-secondary ms-1">Archived</span>' : ''}</div>
-              <div class="bpes-cell-sub">${escapeHtml(t.employee_id || '—')}</div>
+              <div class="bpes-cell-sub"><span data-reveal="employee_id">${escapeHtml(t.employee_id || '—')}</span></div>
             </div>
           </div>
         </td>
-        <td>${escapeHtml(t.email)}</td>
-        <td>${t.archived_at ? escapeHtml(t.rfid_uid || '—') : t.rfid_uid
-          ? `<span>${escapeHtml(t.rfid_uid)}</span>
+        <td><span data-reveal="email">${escapeHtml(t.email)}</span>${t.rfid_uid ? '' : showLink('teacher', t.id)}</td>
+        <td>${t.archived_at ? (t.rfid_uid ? `<span data-reveal="rfid">${escapeHtml(t.rfid_uid)}</span>${showLink('teacher', t.id)}` : '—') : t.rfid_uid
+          ? `<span data-reveal="rfid">${escapeHtml(t.rfid_uid)}</span>${showLink('teacher', t.id)}
              <button class="btn btn-link btn-sm p-0 ms-1 text-muted" title="Replace card" onclick="assignTeacherCard('${t.id}')"><i class="fas fa-rotate"></i></button>`
           : `<button class="bpes-btn-outline bpes-btn-sm" onclick="assignTeacherCard('${t.id}')"><i class="fas fa-id-card me-1"></i> Assign card</button>`}</td>
         <td>${t.archived_at ? `
@@ -651,17 +691,14 @@ function renderTeachersTable(list) {
   }).join('');
 }
 
+let teacherHits = null; // { q, ids } from the last server search
+const searchAdminTeachers = makeAdminSearch('teachers', 'adm-teacher-search', (q, ids) => { teacherHits = { q, ids }; filterAdminTeachers(); });
+
 function filterAdminTeachers() {
-  const query = (document.getElementById('adm-teacher-search')?.value || '').toLowerCase();
-  if (!query) {
-    renderTeachersTable(teacherRows);
-    return;
-  }
-  const filtered = teacherRows.filter(t =>
-    (t.full_name && t.full_name.toLowerCase().includes(query)) ||
-    (t.email && t.email.toLowerCase().includes(query))
-  );
-  renderTeachersTable(filtered);
+  const text = (document.getElementById('adm-teacher-search')?.value || '').trim();
+  if (!text) return renderTeachersTable(teacherRows);
+  if (teacherHits?.q !== text) return searchAdminTeachers(); // table stays until the answer arrives
+  renderTeachersTable(teacherRows.filter(t => teacherHits.ids.has(t.id)));
 }
 
 async function submitInlineTeacherForm(e) {
@@ -1449,7 +1486,7 @@ async function removeSubstitute(date) {
 const AUDIT_ACTIONS = {
   create: 'Create', update: 'Update', delete: 'Delete', reset_password: 'Reset password',
   change_password: 'Change password', approve: 'Approve', decline: 'Decline', override: 'Override',
-  archive: 'Archive', restore: 'Restore',
+  archive: 'Archive', restore: 'Restore', reveal: 'Reveal',
 };
 const AUDIT_ENTITIES = {
   student: 'Student', teacher: 'Teacher', section: 'Section', subject: 'Subject', room: 'Room',

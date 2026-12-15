@@ -21,6 +21,8 @@ const { defaultStudentPassword } = require('../utils/password');
 const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 const { cleanStr, cleanInt, LRN_RE, PHONE_RE } = require('../utils/validate');
 const { isUuid } = require('../utils/schedule');
+const { seal } = require('../utils/seal');
+const { maskUid, maskPhone, maskLrn } = require('../utils/mask');
 
 const RELATIONSHIPS = ['Mother', 'Father', 'Guardian', 'Sibling']; // the enrollment form's list
 const BAD_UID = { error: 'RFID card must be text of 40 characters or fewer' };
@@ -28,7 +30,7 @@ const badUid = raw => raw !== undefined && raw !== null && (typeof raw !== 'stri
 const SAFE_STUDENT_COLUMNS = 'id, rfid_uid, student_id, full_name, course, year_level, section_id, created_at, archived_at, sections(section_name)';
 
 // GET /api/students — list active students (with optional search; ?include_archived=1 lists everyone). Admin only: it carries card numbers and guardian phones.
-router.get('/', auth, adminOnly, async (req, res) => {
+router.get('/', auth, adminOnly, seal, async (req, res) => {
   try {
     const { search, course, year_level, section_id } = req.query;
     if (cleanInt(year_level, { min: 1, max: 6, optional: true }) === null) return res.status(400).json({ error: 'year_level must be a whole number from 1 to 6' });
@@ -40,8 +42,12 @@ router.get('/', auth, adminOnly, async (req, res) => {
       .order('full_name', { ascending: true });
 
     if (req.query.include_archived !== '1') query = query.is('archived_at', null);
-    if (search) {
-      query = query.or(`full_name.ilike.%${orSafe(search)}%,student_id.ilike.%${orSafe(search)}%`);
+    const text = search ? String(search).slice(0, 40).trim() : '';
+    if (text) {
+      const q = orSafe(text);
+      // cards are stored as "F3:06:24:38", so raw hex also searches the colon form
+      const hex = /^[0-9a-f]{2,}$/i.test(text) ? `,rfid_uid.ilike.%${orSafe(normalizeUid(text).colon)}%` : '';
+      query = query.or(`full_name.ilike.%${q}%,student_id.ilike.%${q}%,rfid_uid.ilike.%${q}%${hex}`);
     }
     if (course)      query = query.eq('course', course);
     if (year_level)  query = query.eq('year_level', parseInt(year_level, 10));
@@ -50,7 +56,12 @@ router.get('/', auth, adminOnly, async (req, res) => {
     const { data, error } = await query;
     if (error) throw error;
 
-    return res.json({ students: (data || []).map(withSectionName) });
+    return res.json({ students: (data || []).map(s => ({
+      ...withSectionName(s),
+      student_id: maskLrn(s.student_id),
+      rfid_uid: maskUid(s.rfid_uid),
+      guardians: (s.guardians || []).map(g => ({ ...g, phone_number: maskPhone(g.phone_number) })),
+    })) });
   } catch (err) {
     console.error('[GET /students]', err);
     return res.status(500).json({ error: 'Failed to fetch students' });
@@ -142,7 +153,7 @@ router.post('/', auth, adminOnly, async (req, res) => {
 });
 
 // GET /api/students/:id — get a single student + their guardians
-router.get('/:id', auth, async (req, res) => {
+router.get('/:id', auth, seal, async (req, res) => {
   try {
     // Only an admin or the student themselves
     if (req.user?.role !== 'admin' && req.user?.id !== req.params.id) {
@@ -162,10 +173,28 @@ router.get('/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Student not found' });
     }
 
-    return res.json({ student: withSectionName(student) });
+    const out = withSectionName(student);
+    out.guardians = (student.guardians || []).map(g => ({ ...g, phone_number: maskPhone(g.phone_number) }));
+    if (req.user.role === 'admin') { out.student_id = maskLrn(student.student_id); out.rfid_uid = maskUid(student.rfid_uid); } // the owning student sees their own in full
+    return res.json({ student: out });
   } catch (err) {
     console.error('[GET /students/:id]', err);
     return res.status(500).json({ error: 'Failed to fetch student' });
+  }
+});
+
+// GET /api/students/:id/reveal — admin sees the full card number and guardian phones (audited)
+router.get('/:id/reveal', auth, adminOnly, seal, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Student not found' });
+  try {
+    const { data, error } = await supabase.from('students').select('full_name, student_id, rfid_uid, guardians(id, phone_number)').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: 'Student not found' });
+    await logAudit(req, { action: 'reveal', entity: 'student', entityId: req.params.id, summary: `Revealed LRN, card and guardian phones of student "${data.full_name}"` });
+    return res.json({ student_id: data.student_id, rfid_uid: data.rfid_uid, guardians: data.guardians || [] });
+  } catch (err) {
+    console.error('[GET /students/:id/reveal]', err);
+    return res.status(500).json({ error: 'Failed to reveal student details' });
   }
 });
 

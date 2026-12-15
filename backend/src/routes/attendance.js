@@ -11,6 +11,7 @@ const router = express.Router();
 const supabase = require('../supabase');
 const auth = require('../middleware/auth');
 const { teachesSection } = require('../utils/access');
+const { maskUid, maskLrnFor } = require('../utils/mask');
 
 const { localDateStr, localIso } = require('../utils/time');
 const { dayNameOf, isUuid } = require('../utils/schedule');
@@ -19,6 +20,9 @@ const { countStatuses, attendancePercent, aggregateByStudent, addDays, monthRang
 
 // Logs carry the student's section as a plain `section` name (the join row is lifted away).
 const flatLogs = rows => (rows || []).map(l => ({ ...l, students: l.students && withSectionName(l.students) }));
+
+// Copy of a joined student with the LRN masked for admins (null join: left as is).
+const lrnMasked = (req, st) => (st ? { ...st, student_id: maskLrnFor(req, st.student_id) } : st);
 
 // Class context of a log: which period it belongs to and who taught it (null for pre-session taps).
 const SESSION_CONTEXT = `session_id,
@@ -72,7 +76,8 @@ router.get('/', auth, async (req, res) => {
     if (error) throw error;
 
     // shortcut: cancelled-session logs are dropped after the fetch, so a page can hold a few fewer than `limit`.
-    const logs = flatLogs(withoutCancelled(data));
+    // Registered students' cards are masked; an unknown card's UID is the only thing the admin UI can show for it.
+    const logs = flatLogs(withoutCancelled(data)).map(l => ({ ...l, students: lrnMasked(req, l.students), ...(l.students && l.rfid_uid && { rfid_uid: maskUid(l.rfid_uid) }) }));
     return res.json({ logs, count: logs.length });
   } catch (err) {
     console.error('[GET /attendance]', err);
@@ -106,7 +111,7 @@ router.get('/live', auth, async (req, res) => {
 
     if (error) throw error;
 
-    const logs = flatLogs(withoutCancelled(data));
+    const logs = flatLogs(withoutCancelled(data)).map(l => ({ ...l, students: lrnMasked(req, l.students) }));
     return res.json({ logs, count: logs.length });
   } catch (err) {
     console.error('[GET /attendance/live]', err);
@@ -245,7 +250,7 @@ router.get('/weekly', auth, async (req, res) => {
     return res.json({
       from, to,
       sessions_held: new Set(rows.map(r => r.session.id)).size,
-      report: aggregateByStudent(rows),
+      report: aggregateByStudent(rows).map(s => ({ ...s, student: lrnMasked(req, s.student) })),
     });
   } catch (err) {
     console.error('[GET /attendance/weekly]', err);
@@ -280,6 +285,7 @@ router.get('/monthly', auth, async (req, res) => {
     }
     const report = aggregateByStudent(rows).map(s => ({
       ...s,
+      student: lrnMasked(req, s.student),
       days: Object.fromEntries(Object.entries(days.get(s.student.id) || {}).map(([d, own]) => [d, countStatuses(own)])),
     }));
     return res.json({ year, month, report });
@@ -306,7 +312,8 @@ router.get('/absentees', auth, async (req, res) => {
     const rows = await sessionLogs({ from, to, subjectId: req.query.subject_id, sectionId: req.query.section_id });
     const absentees = aggregateByStudent(rows)
       .filter(s => s.sessions && (s.present + s.late + s.excused) * 100 < s.sessions * threshold) // raw ratio, not the rounded percent
-      .sort((a, b) => a.attendance_percent - b.attendance_percent);
+      .sort((a, b) => a.attendance_percent - b.attendance_percent)
+      .map(s => ({ ...s, student: lrnMasked(req, s.student) }));
     return res.json({ from, to, threshold, absentees });
   } catch (err) {
     console.error('[GET /attendance/absentees]', err);

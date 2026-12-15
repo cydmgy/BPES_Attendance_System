@@ -11,6 +11,10 @@ const { defaultTeacherPassword } = require('../utils/password');
 const { BUCKET } = require('../utils/avatar');
 const { localDateStr } = require('../utils/time');
 const { cleanStr, ID_RE } = require('../utils/validate');
+const { seal } = require('../utils/seal');
+const { isUuid } = require('../utils/schedule');
+const { maskUid, maskEmail, maskEmployeeId } = require('../utils/mask');
+const { orSafe } = require('../utils/filter');
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const TOO_LONG = { error: 'A value is too long' }; // Postgres 22001 safety net
@@ -35,17 +39,39 @@ async function parseRfid(raw, teacherId = null) {
 const newPassword = (fullName, id) => defaultTeacherPassword(fullName, id);
 
 // GET /api/teachers — List all teachers (admin only: it carries card numbers and emails)
-router.get('/', auth, adminOnly, async (req, res) => {
+router.get('/', auth, adminOnly, seal, async (req, res) => {
   try {
     let q = supabase.from('instructors').select(COLS).order('full_name', { ascending: true });
     if (req.query.include_archived !== '1') q = q.is('archived_at', null);
+    const text = req.query.search ? String(req.query.search).slice(0, 40).trim() : '';
+    if (text) {
+      const v = orSafe(text);
+      // cards are stored as "F3:06:24:38", so raw hex also searches the colon form
+      const hex = /^[0-9a-f]{2,}$/i.test(text) ? `,rfid_uid.ilike.%${orSafe(normalizeUid(text).colon)}%` : '';
+      q = q.or(`full_name.ilike.%${v}%,email.ilike.%${v}%,employee_id.ilike.%${v}%,rfid_uid.ilike.%${v}%${hex}`);
+    }
     const { data, error } = await q;
 
     if (error) throw error;
-    return res.json({ teachers: data || [] });
+    return res.json({ teachers: (data || []).map(t => ({ ...t, email: maskEmail(t.email), employee_id: maskEmployeeId(t.employee_id), rfid_uid: maskUid(t.rfid_uid) })) });
   } catch (err) {
     console.error('[GET /teachers]', err);
     return res.status(500).json({ error: 'Failed to fetch teachers' });
+  }
+});
+
+// GET /api/teachers/:id/reveal — admin sees the full card number (audited)
+router.get('/:id/reveal', auth, adminOnly, seal, async (req, res) => {
+  if (!isUuid(req.params.id)) return res.status(404).json({ error: 'Teacher not found' });
+  try {
+    const { data, error } = await supabase.from('instructors').select('full_name, rfid_uid, email, employee_id').eq('id', req.params.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return res.status(404).json({ error: 'Teacher not found' });
+    await logAudit(req, { action: 'reveal', entity: 'teacher', entityId: req.params.id, summary: `Revealed card, email and employee ID of teacher "${data.full_name}"` });
+    return res.json({ rfid_uid: data.rfid_uid, email: data.email, employee_id: data.employee_id });
+  } catch (err) {
+    console.error('[GET /teachers/:id/reveal]', err);
+    return res.status(500).json({ error: 'Failed to reveal teacher details' });
   }
 });
 

@@ -8,6 +8,7 @@ const { isUuid } = require('../utils/schedule');
 const { parseGradeLevel } = require('../utils/section');
 const { logAudit } = require('../utils/audit');
 const { teachesSection } = require('../utils/access');
+const { maskLrnFor } = require('../utils/mask');
 const { hasHistory, isArchivedRow, restoreRoute } = require('../utils/archive');
 
 const SELECT = 'id, section_name, grade_level, home_room_id, created_at, archived_at, rooms:home_room_id(id, name)';
@@ -37,7 +38,7 @@ router.get('/:id/students', auth, async (req, res) => {
     const { data, error } = await supabase.from('students')
       .select('id, full_name, student_id').eq('section_id', req.params.id).is('archived_at', null).order('full_name');
     if (error) throw error;
-    return res.json(data || []);
+    return res.json((data || []).map(s => ({ ...s, student_id: maskLrnFor(req, s.student_id) })));
   } catch (err) {
     console.error('[GET /sections/:id/students]', err);
     return res.status(500).json({ error: 'Failed to fetch roster' });
