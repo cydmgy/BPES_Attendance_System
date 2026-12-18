@@ -4,7 +4,7 @@ const express = require('express');
 const router = express.Router();
 const supabase = require('../supabase');
 const auth = require('../middleware/auth');
-const { teachesSection } = require('../utils/access');
+const { teachesSection, teacherSectionIds } = require('../utils/access');
 const { maskUid, maskLrnFor } = require('../utils/mask');
 
 const { localDateStr } = require('../utils/time');
@@ -30,6 +30,14 @@ router.get('/', auth, async (req, res) => {
     if ((student_id && !isUuid(student_id)) || (room_id && !isUuid(room_id))) return res.status(400).json({ error: 'Invalid filter' });
     const rfid = req.user?.role === 'admin' ? 'rfid_uid, ' : ''; // card numbers are admin-only
 
+    // A teacher sees only the students of sections they teach (fails closed: no instructor id, no rows).
+    const teacherOnly = req.user?.role !== 'admin' && req.user?.role !== 'student';
+    let mySections = [];
+    if (teacherOnly) {
+      mySections = [...await teacherSectionIds(supabase, req.user?.instructor_id)];
+      if (!mySections.length) return res.json({ logs: [], count: 0 });
+    }
+
     const selectClause = section
       ? `
         id, ${rfid}timestamp, status, device_id,
@@ -39,7 +47,7 @@ router.get('/', auth, async (req, res) => {
       `
       : `
         id, ${rfid}timestamp, status, device_id,
-        students(id, full_name, student_id, course, year_level, sections(section_name)),
+        ${teacherOnly ? 'students!inner' : 'students'}(id, full_name, student_id, course, year_level, sections(section_name)),
         rooms(id, name, location),
         ${SESSION_CONTEXT}
       `;
@@ -48,7 +56,7 @@ router.get('/', auth, async (req, res) => {
       .from('attendance_logs')
       .select(selectClause)
       .order('timestamp', { ascending: false })
-      .limit(Math.min(parseInt(limit, 10) || 100, 500));
+      .limit(Math.min(Math.max(parseInt(limit, 10) || 100, 1), 500));
 
     // If caller is student, strictly limit to their own logs
     if (req.user?.role === 'student') {
@@ -58,6 +66,7 @@ router.get('/', auth, async (req, res) => {
       query = query.eq('student_id', student_id);
     }
 
+    if (teacherOnly) query = query.in('students.section_id', mySections);
     if (room_id) {
       query = query.eq('room_id', room_id);
     }

@@ -104,9 +104,12 @@ router.patch('/:log_id', auth, async (req, res) => {
 // GET /api/override/:log_id — get override history for a specific log
 router.get('/:log_id', auth, async (req, res) => {
   try {
-    // The trail names teachers and their emails: staff only
+    // The trail names teachers and their reasons: only who may override that log (same rule as PATCH)
     if (req.user?.role === 'student') return res.status(403).json({ error: 'Permission denied' });
     if (!isUuid(req.params.log_id)) return res.status(400).json({ error: 'Invalid log id' });
+    const { data: log } = await supabase.from('attendance_logs').select('id, session_id').eq('id', req.params.log_id).maybeSingle();
+    if (!log) return res.status(404).json({ error: 'Attendance log not found' });
+    if (!(await canOverrideLog(supabase, req.user, log))) return res.status(403).json({ error: 'You do not teach this class' });
     const { data, error } = await supabase
       .from('attendance_overrides')
       .select(`
