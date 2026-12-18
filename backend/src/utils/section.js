@@ -1,5 +1,4 @@
-// Student <-> section helpers. students.section_id -> sections is the only link; the old free-text
-// students.section column no longer exists.
+// Student <-> section helpers. students.section_id -> sections is the only link.
 const { isUuid } = require('./schedule');
 
 // { section_id } for a section id or an exact section name; {} when neither is given;

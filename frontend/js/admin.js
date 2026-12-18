@@ -1,7 +1,4 @@
-// ============================================================
-// ADMINISTRATOR PORTAL CONTROLLER
-// Tap-to-Enroll, Teachers Directory, and Real-Time Live Taps
-// ============================================================
+// Admin portal: Tap-to-Enroll, directories, schedules, live taps, audit log.
 
 let tapPollInterval = null;
 let logsAutoRefreshInterval = null;
@@ -1139,7 +1136,7 @@ async function fetchRooms() {
   rooms = activeOnly(roomRows);
 }
 
-// Sections, schedule dropdowns and section labels all read the shared rooms list, so refresh them with it.
+// Sections, schedule dropdowns and labels read the shared rooms list: refresh them together.
 async function refreshRooms() {
   await fetchRooms();
   fillAdminSelects();

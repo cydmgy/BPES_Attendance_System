@@ -1,10 +1,5 @@
-// /api/schedules — master timetable (admin-managed), section-first.
-// GET    /                              list (filters: section_id, teacher_id, room_id, day, status=active|archived|all)
-// GET    /availability?day&start&end    busy rooms/teachers/sections for a slot (exclude_id = schedule being edited)
-// POST   /                              create — room is always the section's home room
-// PUT    /:id                           update subject/teacher/day/times/status (archive = status 'archived'; there is no delete)
-// POST   /:id/co-teachers               { teacher_id }      DELETE /:id/co-teachers/:teacherId
-// POST   /:id/overrides                 { override_date, sub_teacher_id }   DELETE /:id/overrides/:date
+// /api/schedules — master timetable (admin-managed), section-first. The room is always the section's home room.
+// There is no delete: archive with PUT status 'archived'. Co-teachers and substitutes are sub-routes of /:id.
 const express = require('express');
 const router = express.Router();
 const supabase = require('../supabase');

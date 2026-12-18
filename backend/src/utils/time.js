@@ -28,9 +28,4 @@ function localIso(dateStr, time = '00:00:00') {
   return new Date(`${dateStr}T${time}${TZ_OFFSET}`).toISOString();
 }
 
-// UTC ISO bounds of a local calendar day, for .gte()/.lte() filters
-function localDayRange(dateStr) {
-  return { start: localIso(dateStr, '00:00:00'), end: localIso(dateStr, '23:59:59') };
-}
-
-module.exports = { TZ, localNow, localDateStr, localIso, localDayRange };
+module.exports = { TZ, localNow, localDateStr, localIso };

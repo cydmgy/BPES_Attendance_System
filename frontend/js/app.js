@@ -1,6 +1,4 @@
-// ============================================================
-// BPES Portal - Core Application Router & State Management
-// ============================================================
+// Core app: page router, shared helpers, session handling.
 
 function getApiBase() {
   if (typeof window === 'undefined') return 'http://localhost:3000';
@@ -14,7 +12,7 @@ function getApiBase() {
     if (port === '3000') {
       return window.location.origin;
     }
-    // Route API requests to the Express backend server on port 3000 to eliminate 405 Method Not Allowed errors
+    // Any other localhost port (a static server) can't take POSTs (405): use the backend on port 3000.
     return `${protocol}//${hostname}:3000`;
   }
 

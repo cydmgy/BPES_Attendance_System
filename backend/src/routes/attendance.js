@@ -1,10 +1,4 @@
-// /api/attendance — attendance logs, live feed, and reports
-// GET /api/attendance           — attendance logs list (supports section, room_id, limit, student filter)
-// GET /api/attendance/live      — today's logs for a specific room (live dashboard feed)
-// GET /api/attendance/daily     — one day's sessions with status counts
-// GET /api/attendance/weekly    — per-student stats over held sessions in a date range
-// GET /api/attendance/monthly   — per-student, per-day counts for a month
-// GET /api/attendance/absentees — students below an attendance threshold
+// /api/attendance — the logs list (GET /) and session-based reports: daily, weekly, monthly, absentees, trend.
 
 const express = require('express');
 const router = express.Router();
@@ -13,7 +7,7 @@ const auth = require('../middleware/auth');
 const { teachesSection } = require('../utils/access');
 const { maskUid, maskLrnFor } = require('../utils/mask');
 
-const { localDateStr, localIso } = require('../utils/time');
+const { localDateStr } = require('../utils/time');
 const { dayNameOf, isUuid } = require('../utils/schedule');
 const { withSectionName } = require('../utils/section');
 const { countStatuses, attendancePercent, aggregateByStudent, addDays, monthRange, buildTrend, withoutCancelled } = require('../utils/report');
@@ -30,7 +24,6 @@ const SESSION_CONTEXT = `session_id,
           schedules(start_time, end_time, subjects(id, name, code)))`;
 
 // ── GET /api/attendance ──────────────────────────────────────────
-// Returns attendance logs (optional room_id, section name, student_id filter, limit)
 router.get('/', auth, async (req, res) => {
   try {
     const { room_id, limit = 100, section, student_id } = req.query;
@@ -85,45 +78,10 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
-// ── GET /api/attendance/live?room_id=xxx ─────────────────────────
-// Returns today's attendance logs for a room (used by live dashboard)
-router.get('/live', auth, async (req, res) => {
-  try {
-    // A room's feed lists every student in it: staff only
-    if (req.user?.role === 'student') return res.status(403).json({ error: 'Permission denied' });
-    const { room_id } = req.query;
-    if (!room_id) return res.status(400).json({ error: 'room_id is required' });
-
-    // Local timezone start of day in ISO
-    const startOfDay = localIso(localDateStr());
-
-    const { data, error } = await supabase
-      .from('attendance_logs')
-      .select(`
-        id, timestamp, status, device_id,
-        students(id, full_name, student_id, course, year_level, sections(section_name)),
-        rooms(id, name),
-        class_sessions(status)
-      `)
-      .eq('room_id', room_id)
-      .gte('timestamp', startOfDay)
-      .order('timestamp', { ascending: false });
-
-    if (error) throw error;
-
-    const logs = flatLogs(withoutCancelled(data)).map(l => ({ ...l, students: lrnMasked(req, l.students) }));
-    return res.json({ logs, count: logs.length });
-  } catch (err) {
-    console.error('[GET /attendance/live]', err);
-    return res.status(500).json({ error: 'Failed to fetch live attendance' });
-  }
-});
-
 // ── Session-based reports ────────────────────────────────────────
-// Every report counts one log per (session, student). "Held" sessions are closed sessions a teacher
-// actually opened (teacher_time_in set); every section student has a log in those (absent rows are
-// written at close), so a student's attendance % = (present + late + excused) / sessions held.
-// Dates are class_sessions.session_date (Asia/Manila calendar days).
+// One log per (session, student). "Held" = closed sessions a teacher opened; every section student has a log
+// in those (absent rows are written at close), so attendance % = (present + late + excused) / held.
+// Dates are class_sessions.session_date (Asia/Manila).
 
 const PAGE = 1000; // PostgREST returns at most 1000 rows per request
 // shortcut: reports still sum in Node; the proper fix is one SQL GROUP BY function, when a month gets slow.
@@ -296,8 +254,7 @@ router.get('/monthly', auth, async (req, res) => {
 });
 
 // ── GET /api/attendance/absentees?subject_id=&section_id=&threshold=75&days=30 ──
-// Students whose attendance % over the last `days` days falls below the threshold
-// (default 75; subjects no longer carry their own minimum).
+// Students whose attendance % over the last `days` days falls below the threshold (default 75).
 router.get('/absentees', auth, async (req, res) => {
   try {
     if (req.user?.role === 'student') return res.status(403).json({ error: 'Permission denied' });

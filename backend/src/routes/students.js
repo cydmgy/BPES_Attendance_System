@@ -1,10 +1,5 @@
-// /api/students — CRUD for student management
-// GET    /api/students         — list all students (excludes sensitive pin)
-// POST   /api/students         — register new student
-// GET    /api/students/:id     — get one student + guardians
-// PUT    /api/students/:id     — update student info (partial safe update)
-// DELETE /api/students/:id     — delete student (archive one with history)
-// POST   /api/students/:id/restore — bring an archived student back
+// /api/students — student CRUD (a student with history is archived on delete; POST /:id/restore brings them back).
+// Responses never include the pin.
 
 const express = require('express');
 const router = express.Router();

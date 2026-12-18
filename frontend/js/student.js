@@ -1,7 +1,4 @@
-// ============================================================
-// STUDENT PORTAL CONTROLLER
-// Student Dashboard, Attendance History Ledger, File Excuse / Leave
-// ============================================================
+// Student portal: dashboard, attendance history, leave requests.
 
 function initStudentPortal() {
   leaveFiles = []; // logout does not reload the page: drop the previous student's chosen files

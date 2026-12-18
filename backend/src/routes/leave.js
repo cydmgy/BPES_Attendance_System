@@ -1,9 +1,4 @@
-// /api/leave — Leave / Excuse Request management
-// POST  /api/leave          — File a new leave request (student or admin)
-// GET   /api/leave          — List leave requests (filterable by status)
-// PATCH /api/leave/:id      — Approve or reject a request (teacher or admin)
-// POST  /api/leave/:id/attachments        — Student attaches a file (raw bytes) to a pending request
-// GET   /api/leave/:id/attachments/:attId — Short-lived signed URL to open a file
+// /api/leave — leave requests: file (student or admin), list, approve or reject (teacher or admin), attachments.
 
 const crypto = require('crypto');
 const express = require('express');
@@ -306,9 +301,8 @@ router.patch('/:id', auth, async (req, res) => {
 
     const reviewerId = teacher ? teacher.id : null;
 
-    // Approved: first excuse the student in that date's sessions that already exist (open, no_teacher or closed),
-    // only the leave's subject when it names one. Sessions not opened yet pick the leave up themselves
-    // when they roll students in (roll_in_students), so nothing is invented for them here.
+    // Approved: excuse the student in that date's existing sessions (only the leave's subject, when it names one).
+    // Sessions not opened yet pick the leave up in roll_in_students.
     let excusedSessions = 0;
     if (action === 'approved') {
       // before any write: the excuse loop writes logs before the status changes

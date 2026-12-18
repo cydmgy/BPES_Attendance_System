@@ -62,9 +62,7 @@ app.use(helmet({
   } : false,
 }));
 
-// In production: restrict CORS to the deployed origin via ALLOWED_ORIGIN env var.
-// Falls back to '*' if ALLOWED_ORIGIN is not yet set (monolith same-origin is safe).
-// In development: always allow all origins for local testing convenience.
+// Production: CORS limited to ALLOWED_ORIGIN ('*' until it is set; same-origin is safe). Development: all origins.
 const corsOrigin = process.env.NODE_ENV === 'production'
   ? (process.env.ALLOWED_ORIGIN || '*')
   : '*';

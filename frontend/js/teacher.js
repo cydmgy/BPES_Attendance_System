@@ -1,11 +1,4 @@
-// ============================================================
-// TEACHER PORTAL CONTROLLER
-// Today's classes and weekly timetable, per-session rosters with inline override,
-// Export Attendance, Leave Review
-//
-// Data comes from the server already scoped to this teacher (their own periods, co-teaching and
-// substitutions): GET /api/sessions?date=, GET /api/schedules/my-week.
-// ============================================================
+// Teacher portal: classes and timetable, rosters with inline override, export, leave review.
 
 let teacherAutoRefreshInterval = null;
 let teacherOverrideRows = new Map(); // log id -> row, so inline buttons only carry the id

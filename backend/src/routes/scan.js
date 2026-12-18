@@ -1,9 +1,7 @@
 // POST /api/scan — called by the ESP32 on every card tap (teachers and students share one reader).
-//   Teacher card -> opens the class session for this room's current period and rolls the section's
-//                   checked-in students into it (SQL open_class_session).
-//   Student card -> daily check-in (daily_presence); if the period's session is already open,
-//                   also logs this student into it as present/late.
-//   Unknown card -> logged as 'unknown' (as before) and offered to Tap-to-Enroll.
+//   Teacher card -> opens this room's current class session and rolls checked-in students in (open_class_session).
+//   Student card -> daily check-in; also logs present/late if the period's session is already open.
+//   Unknown card -> logged as 'unknown' and offered to Tap-to-Enroll.
 // Taps are judged by server time (Asia/Manila).
 
 const express = require('express');
@@ -217,8 +215,8 @@ router.post('/', iotAuth, async (req, res) => {
     if (teacher) return await teacherTap(res, { teacher, room, tapAt, now });
 
     // ── Duplicate guard ─────────────────────────────────────
-    // Students are covered by the one-row-per-session rule (first tap wins, see studentTap); the time window is for unknown cards.
-    // A second tap of the same card arriving while the first is still being written is a duplicate too.
+    // Students rely on the one-row-per-session rule (first tap wins); the time window is for unknown cards.
+    // inFlight also rejects a repeat tap that arrives while the first is still being written.
     lockKey = `${cleanHex}|${room.id}`;
     if (inFlight.has(lockKey)) {
       lockKey = null; // not ours to release

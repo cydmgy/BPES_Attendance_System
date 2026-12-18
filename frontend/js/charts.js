@@ -1,8 +1,5 @@
-// Dashboard charts (Chart.js 4 from the CDN, window.BpesCharts). Every chart lives in a fixed-height
-// .bpes-chart box with an empty-state message, so nothing shifts while data loads and an empty term
-// never shows a bare axis. A chart is always destroyed before it is redrawn (tabs reload their data),
-// and every canvas gets a text summary as its aria-label; the legends carry counts and percentages so
-// colour is never the only signal.
+// Dashboard charts (Chart.js 4 from the CDN, window.BpesCharts). Each sits in a fixed-height .bpes-chart box with an
+// empty-state message, is destroyed before every redraw, and has a text aria-label; legends carry counts so colour is never the only signal.
 (function (root) {
   const COLORS = { present: '#15803D', late: '#D97706', excused: '#0369A1', absent: '#B91C1C', bar: '#14532D', grid: '#E3EEE7', text: '#4A6B5A' };
   const LABELS = { present: 'Present', late: 'Late', excused: 'Excused', absent: 'Absent' };
@@ -124,5 +121,5 @@
     });
   }
 
-  root.BpesCharts = { statusDonut, trendBars, barList, shortDate };
+  root.BpesCharts = { statusDonut, trendBars, barList };
 })(typeof window !== 'undefined' ? window : globalThis);

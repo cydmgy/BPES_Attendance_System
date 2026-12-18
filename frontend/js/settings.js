@@ -1,5 +1,4 @@
-// Shared Settings panel for the admin, teacher and student portals.
-// Uses axios (bearer token already set by app.js), notify() and escapeHtml() from app.js.
+// Shared Settings panel for the admin, teacher and student portals (uses axios, notify and escapeHtml from app.js).
 window.BpesSettings = (() => {
   const errMsg = (err, fallback) => err.response?.data?.error || err.response?.data?.message || fallback;
 
@@ -235,7 +234,7 @@ window.BpesProfile = (() => {
     paint();
   });
 
-  return { load, paint, clear() { info = null; paint(); } };
+  return { load, clear() { info = null; paint(); } };
 })();
 
 function openProfileSettings() {

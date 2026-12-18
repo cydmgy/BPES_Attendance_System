@@ -190,9 +190,8 @@ router.post('/teacher', async (req, res) => {
   }
 });
 
-// A password saved in admin_settings wins; otherwise ADMIN_PASSWORD (plain text).
-// Env fallback only when no hash is stored or the table is missing (migration 011 not applied); any other
-// lookup error throws, so a Supabase blip never re-enables the old password.
+// A hash saved in admin_settings wins. ADMIN_PASSWORD (plain text) is the fallback only when no hash is stored or the
+// table is missing (migration 011); any other lookup error throws, so a Supabase blip never re-enables it.
 async function checkAdminPassword(password) {
   const { data, error } = await supabase.from('admin_settings').select('password_hash').maybeSingle();
   if (error && !['42P01', 'PGRST205'].includes(error.code)) throw error;
@@ -280,5 +279,4 @@ router.post('/refresh', auth, async (req, res) => {
 module.exports = router;
 module.exports.hashPassword = hashPassword;
 module.exports.verifyPassword = verifyPassword;
-module.exports.safeCompare = safeCompare;
 module.exports.checkAdminPassword = checkAdminPassword;

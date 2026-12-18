@@ -10,8 +10,7 @@ const toMinutes = t => {
   return h * 60 + m;
 };
 
-// The period a tap at `minutes` belongs to, from one room's active schedules for the day.
-// Candidates are periods with start - LOOKAHEAD <= minutes < end; the latest-starting wins.
+// The period a tap at `minutes` belongs to: the latest-starting one with start - LOOKAHEAD <= minutes < end.
 // Active periods in a room never overlap (DB constraint), so there are at most two candidates.
 function resolveSlot(schedules, minutes) {
   let best = null;

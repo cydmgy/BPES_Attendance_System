@@ -1,8 +1,6 @@
-// /api/sessions — class periods of one Asia/Manila day (default today).
-// GET /?date=YYYY-MM-DD   (GET /today is the same for today)
-//   student: their section's periods, each with the student's own badge
-//   teacher: periods they teach, co-teach or substitute today, each with the section roster
-//   admin:   every period today with status counts
+// /api/sessions?date=YYYY-MM-DD — class periods of one Asia/Manila day (default today).
+//   student: their section's periods with their own badge; teacher: periods they teach, co-teach or substitute,
+//   with rosters; admin: every period with status counts.
 const express = require('express');
 const router = express.Router();
 const supabase = require('../supabase');
@@ -115,7 +113,6 @@ async function periodsFor(req, res, date) {
   }
 }
 
-router.get('/today', auth, (req, res) => periodsFor(req, res, localNow().date));
 router.get('/', auth, (req, res) => {
   const date = req.query.date || localNow().date;
   if (!dayNameOf(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });

@@ -329,12 +329,6 @@ a:hover {
   margin-bottom: 4px;
 }
 
-.bpes-sidebar-desc {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-}
-
 .bpes-sidebar-nav {
   display: flex;
   flex-direction: column;
@@ -506,12 +500,6 @@ a:hover {
   font-size: 18px;
   font-weight: 700;
   color: var(--color-primary);
-}
-
-.bpes-card-subtitle {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  margin-top: 2px;
 }
 
 /* Buttons */

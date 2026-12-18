@@ -9,10 +9,9 @@
   // Hour-line label (24h in): 7 -> '7 AM', 12 -> '12 PM', 13 -> '1 PM', 0 -> '12 AM'.
   const timeLabel = hour => `${hour % 12 || 12} ${hour % 24 < 12 ? 'AM' : 'PM'}`;
 
-  // Calendar-style week: one block per class at its real time. `top`/`height` are minutes from `start`
-  // (the earliest start floored to the hour; `end` is the latest end ceiled). Classes that overlap share a
-  // cluster and sit in side-by-side lanes; touching ones (a.end === b.start) do not overlap.
-  // One-off substitutions are not part of it.
+  // Calendar-style week: one block per class at its real time (`top`/`height` are minutes from `start`, the earliest
+  // start floored to the hour; `end` is the latest end ceiled). Overlapping classes share a cluster in side-by-side
+  // lanes; touching ones (a.end === b.start) do not overlap. One-off substitutions are left out.
   function buildWeekCalendar(schedules, selfId) {
     const active = (schedules || []).filter(s => s.status === 'active' && DAY_ORDER.includes(s.day_of_week));
     // weekend columns appear only when there is a class on that day
